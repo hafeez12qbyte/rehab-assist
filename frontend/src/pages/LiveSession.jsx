@@ -139,6 +139,14 @@ export default function LiveSession({ user }) {
     setSaveError('')
     setPhase('starting')
     try {
+      // Probe the camera directly first, so a failure can be named exactly
+      // (permission blocked vs no camera vs camera busy) instead of one
+      // generic message. MediaPipe opens its own stream right after.
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw Object.assign(new Error('getUserMedia is not available in this browser.'), { name: 'UnsupportedError' })
+      }
+      const probe = await navigator.mediaDevices.getUserMedia({ video: true })
+      probe.getTracks().forEach((t) => t.stop())
       if (!poseRef.current) {
         const pose = new Pose({
           locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`,
@@ -171,7 +179,18 @@ export default function LiveSession({ user }) {
     } catch (err) {
       console.error('Camera start failed:', err)
       setPhase('error')
-      setErrorMsg('The camera could not be started. Check that you allowed camera permission, that no other app is using it, and that you are connected to the internet (the pose model loads once from a CDN).')
+      const name = err?.name || ''
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+        setErrorMsg('Camera permission is blocked for this site. Click the lock/camera icon in the browser address bar, set Camera to "Allow", then reload this page and press "Start camera" again.')
+      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
+        setErrorMsg('No camera was found on this device. Connect a webcam (or open this page on a device with a camera), then press "Start camera" again.')
+      } else if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') {
+        setErrorMsg('The camera is busy — another app (Zoom, Teams, WhatsApp, another browser tab) is using it. Close that app or tab, then press "Start camera" again.')
+      } else if (name === 'UnsupportedError') {
+        setErrorMsg('This browser cannot access a camera here. Use the latest Chrome or Edge and open the page over its normal https address.')
+      } else {
+        setErrorMsg(`The camera or the pose model could not be started. Check your internet connection (the pose model loads once from a CDN) and press "Start camera" again. (Detail: ${err?.message || 'unknown error'})`)
+      }
     }
   }
 
