@@ -37,6 +37,12 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sess
 # Configuration & database
 # ---------------------------------------------------------------------------
 DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///./rehabassist.db")
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
+if DATABASE_URL.startswith("postgresql://"):
+    # Pin psycopg2 explicitly (installed); SQLAlchemy 2.x otherwise defaults
+    # to psycopg v3, which is not in requirements.txt.
+    DATABASE_URL = "postgresql+psycopg2://" + DATABASE_URL[len("postgresql://"):]
 TOKEN_SECRET = os.environ.get("TOKEN_SECRET", "dev-only-change-me-in-production")
 TOKEN_TTL_SECONDS = 7 * 24 * 3600
 

@@ -39,7 +39,7 @@ import secrets
 import time
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Response, status
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -53,6 +53,11 @@ _raw_url = os.environ.get("DATABASE_URL", "").strip()
 if _raw_url.startswith("postgres://"):
     # SQLAlchemy 2.x dropped the bare postgres:// scheme.
     _raw_url = "postgresql://" + _raw_url[len("postgres://"):]
+if _raw_url.startswith("postgresql://"):
+    # Pin the installed driver explicitly: SQLAlchemy 2.x would otherwise
+    # default to psycopg (v3), which is not in requirements.txt — that
+    # mismatch crashed the first Vercel deployment at import time.
+    _raw_url = "postgresql+psycopg2://" + _raw_url[len("postgresql://"):]
 
 if _raw_url:
     DATABASE_URL = _raw_url
@@ -305,13 +310,16 @@ app.add_middleware(
 )
 
 
-@app.get("/health")
+router = APIRouter()
+
+
+@router.get("/health")
 def health() -> dict[str, str]:
     # Reports WHICH storage is in use, never the URL or any credential.
     return {"status": "ok", "db": DB_KIND}
 
 
-@app.post("/auth/register", response_model=AuthOut, status_code=status.HTTP_201_CREATED)
+@router.post("/auth/register", response_model=AuthOut, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterIn, db: DbDep) -> AuthOut:
     existing = db.scalar(select(User).where(User.email == payload.email))
     if existing is not None:
@@ -323,7 +331,7 @@ def register(payload: RegisterIn, db: DbDep) -> AuthOut:
     return AuthOut(token=create_token(user.id), user=UserOut(id=user.id, name=user.name, email=user.email))
 
 
-@app.post("/auth/login", response_model=AuthOut)
+@router.post("/auth/login", response_model=AuthOut)
 def login(payload: LoginIn, db: DbDep) -> AuthOut:
     user = db.scalar(select(User).where(User.email == payload.email))
     if user is None or not verify_password(payload.password, user.password_hash):
@@ -331,7 +339,7 @@ def login(payload: LoginIn, db: DbDep) -> AuthOut:
     return AuthOut(token=create_token(user.id), user=UserOut(id=user.id, name=user.name, email=user.email))
 
 
-@app.post("/sessions", response_model=SessionOut, status_code=status.HTTP_201_CREATED)
+@router.post("/sessions", response_model=SessionOut, status_code=status.HTTP_201_CREATED)
 def create_session(payload: SessionIn, db: DbDep, user: CurrentUser) -> SessionOut:
     row = ExerciseSession(
         user_id=user.id,
@@ -349,7 +357,7 @@ def create_session(payload: SessionIn, db: DbDep, user: CurrentUser) -> SessionO
     return session_out(row)
 
 
-@app.get("/sessions", response_model=list[SessionOut])
+@router.get("/sessions", response_model=list[SessionOut])
 def list_sessions(db: DbDep, user: CurrentUser) -> list[SessionOut]:
     rows = db.scalars(
         select(ExerciseSession)
@@ -359,7 +367,7 @@ def list_sessions(db: DbDep, user: CurrentUser) -> list[SessionOut]:
     return [session_out(r) for r in rows]
 
 
-@app.get("/sessions/summary", response_model=SummaryOut)
+@router.get("/sessions/summary", response_model=SummaryOut)
 def summary(db: DbDep, user: CurrentUser) -> SummaryOut:
     rows = db.scalars(select(ExerciseSession).where(ExerciseSession.user_id == user.id)).all()
     total_reps = sum(r.total_reps for r in rows)
@@ -373,7 +381,7 @@ def summary(db: DbDep, user: CurrentUser) -> SummaryOut:
     )
 
 
-@app.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_session(session_id: int, db: DbDep, user: CurrentUser) -> Response:
     row = db.get(ExerciseSession, session_id)
     if row is None or row.user_id != user.id:
@@ -381,3 +389,8 @@ def delete_session(session_id: int, db: DbDep, user: CurrentUser) -> Response:
     db.delete(row)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+# Serve the same routes with and without the /api prefix: depending on the
+# rewrite path taken, the function may receive either form.
+app.include_router(router)
+app.include_router(router, prefix="/api")
