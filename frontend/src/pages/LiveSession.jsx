@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Pose } from '@mediapipe/pose'
-import { Camera } from '@mediapipe/camera_utils'
-import { drawConnectors, drawLandmarks } from '@mediapipe/drawing_utils'
-import { POSE_CONNECTIONS } from '@mediapipe/pose'
 import {
   EXERCISES, RepCounter, evaluateForm, framingScore, getExercise,
 } from '../lib/exercises'
@@ -12,6 +8,42 @@ import { addSession } from '../lib/store'
 const FORM_COLORS = { correct: '#22c55e', incorrect: '#ef4444', neutral: '#e2e8f0' }
 const FRAMING_MIN = 0.5
 const UI_THROTTLE_MS = 120
+
+// MediaPipe's legacy web packages ship UMD builds whose npm named exports
+// break under Vite/Rollup interop — the production bundle threw
+// "Pose is not a constructor". The reliable route (MediaPipe's documented
+// web setup) is to load the same pinned builds as classic scripts from the
+// CDN and use the globals they define: window.Pose, window.Camera,
+// window.drawConnectors, window.drawLandmarks, window.POSE_CONNECTIONS.
+const MP_POSE_VERSION = '0.5.1675469404'
+const MP_SCRIPTS = [
+  `https://cdn.jsdelivr.net/npm/@mediapipe/pose@${MP_POSE_VERSION}/pose.js`,
+  'https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.js',
+  'https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3.1675466124/drawing_utils.js',
+]
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement('script')
+    el.src = src
+    el.crossOrigin = 'anonymous'
+    el.onload = () => resolve()
+    el.onerror = () => reject(new Error(`Could not load ${src}`))
+    document.head.appendChild(el)
+  })
+}
+
+let mediaPipePromise = null
+function loadMediaPipe() {
+  if (window.Pose && window.Camera && window.drawConnectors) return Promise.resolve()
+  if (!mediaPipePromise) {
+    mediaPipePromise = (async () => {
+      for (const src of MP_SCRIPTS) await loadScript(src)
+      if (!window.Pose || !window.Camera) throw new Error('Pose library did not initialise after loading.')
+    })().catch((err) => { mediaPipePromise = null; throw err })
+  }
+  return mediaPipePromise
+}
 
 const IDLE_SNAPSHOT = {
   angle: null, status: 'neutral', message: 'Press “Start camera” when you are ready.',
@@ -105,10 +137,10 @@ export default function LiveSession({ user }) {
       const framing = framingScore(landmarks, ex)
       const completion = pausedRef.current ? null : counterRef.current.update(angle)
 
-      drawConnectors(ctx, landmarks, POSE_CONNECTIONS, {
+      window.drawConnectors(ctx, landmarks, window.POSE_CONNECTIONS, {
         color: FORM_COLORS[form.status], lineWidth: 3,
       })
-      drawLandmarks(ctx, landmarks, { color: '#ffffff', fillColor: FORM_COLORS[form.status], radius: 3 })
+      window.drawLandmarks(ctx, landmarks, { color: '#ffffff', fillColor: FORM_COLORS[form.status], radius: 3 })
 
       if (completion) {
         const c = counterRef.current
@@ -147,9 +179,10 @@ export default function LiveSession({ user }) {
       }
       const probe = await navigator.mediaDevices.getUserMedia({ video: true })
       probe.getTracks().forEach((t) => t.stop())
+      await loadMediaPipe()
       if (!poseRef.current) {
-        const pose = new Pose({
-          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`,
+        const pose = new window.Pose({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose@${MP_POSE_VERSION}/${file}`,
         })
         pose.setOptions({
           modelComplexity: 1,
@@ -162,7 +195,7 @@ export default function LiveSession({ user }) {
         poseRef.current = pose
       }
       if (!cameraRef.current) {
-        cameraRef.current = new Camera(videoRef.current, {
+        cameraRef.current = new window.Camera(videoRef.current, {
           onFrame: async () => {
             if (!pausedRef.current && videoRef.current) {
               await poseRef.current.send({ image: videoRef.current })
