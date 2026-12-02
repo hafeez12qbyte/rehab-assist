@@ -1,45 +1,72 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import Nav, { Footer } from './components/Nav'
+import { useCallback, useState } from 'react'
+import { Navigate, Route, Routes } from 'react-router-dom'
+import Nav from './components/Nav'
+import ErrorBoundary from './components/ErrorBoundary'
 import Home from './pages/Home'
-import { Register, Login } from './pages/Auth'
+import Auth from './pages/Auth'
 import Library from './pages/Library'
 import LiveSession from './pages/LiveSession'
 import Dashboard from './pages/Dashboard'
 import History from './pages/History'
-import { currentUser } from './lib/store'
+import { getCurrentUser } from './lib/store'
 
-function Protected({ children }) {
-  return currentUser() ? children : <Navigate to="/login" replace />
+function Protected({ user, children }) {
+  if (!user) return <Navigate to="/login" replace />
+  return children
 }
-function GuestOnly({ children }) {
-  return currentUser() ? <Navigate to="/dashboard" replace /> : children
-}
-function NotFound() {
-  return (
-    <section className="section"><div className="container">
-      <h1 style={{ fontSize: '2rem' }}>Page not found</h1>
-      <p style={{ color: 'var(--slate)' }}>The page you are looking for does not exist. <a href="/">Return to the home page</a>.</p>
-    </div></section>
-  )
+
+function GuestOnly({ user, children }) {
+  if (user) return <Navigate to="/dashboard" replace />
+  return children
 }
 
 export default function App() {
+  const [user, setUser] = useState(() => getCurrentUser())
+  const refreshUser = useCallback(() => setUser(getCurrentUser()), [])
+  const clearUser = useCallback(() => setUser(null), [])
+
   return (
-    <BrowserRouter>
-      <Nav />
-      <main>
+    <>
+      <Nav user={user} onLogout={clearUser} />
+      <ErrorBoundary>
         <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/register" element={<GuestOnly><Register /></GuestOnly>} />
-          <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
+          <Route path="/" element={<Home user={user} />} />
           <Route path="/exercises" element={<Library />} />
-          <Route path="/session" element={<Protected><LiveSession /></Protected>} />
-          <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
-          <Route path="/history" element={<Protected><History /></Protected>} />
-          <Route path="*" element={<NotFound />} />
+          <Route
+            path="/login"
+            element={<GuestOnly user={user}><Auth mode="login" onAuth={refreshUser} /></GuestOnly>}
+          />
+          <Route
+            path="/register"
+            element={<GuestOnly user={user}><Auth mode="register" onAuth={refreshUser} /></GuestOnly>}
+          />
+          <Route
+            path="/session"
+            element={<Protected user={user}><LiveSession user={user} /></Protected>}
+          />
+          <Route
+            path="/dashboard"
+            element={<Protected user={user}><Dashboard user={user} /></Protected>}
+          />
+          <Route
+            path="/history"
+            element={<Protected user={user}><History user={user} /></Protected>}
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </main>
-      <Footer />
-    </BrowserRouter>
+      </ErrorBoundary>
+      <footer className="site-footer">
+        <div className="container cols">
+          <div>
+            <strong>RehabAssist</strong> — Vision Based Rehabilitation Assistance<br />
+            <span>An AI physiotherapy assistant for guided home exercise.</span>
+          </div>
+          <div>
+            Lahore Garrison University · Department of Computer Science<br />
+            <span>Final Year Project — SDG 3 · SDG 9</span>
+          </div>
+        </div>
+      </footer>
+    </>
   )
 }

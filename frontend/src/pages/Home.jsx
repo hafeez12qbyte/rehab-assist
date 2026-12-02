@@ -1,71 +1,157 @@
 import { Link } from 'react-router-dom'
-import { currentUser } from '../lib/store'
 import { EXERCISES } from '../lib/exercises'
 
-export default function Home() {
-  const user = currentUser()
+const STEPS = [
+  { title: 'Open your camera', text: 'Any webcam or phone camera works. MediaPipe Pose finds 33 body landmarks in your browser — the video never leaves your device.' },
+  { title: 'Follow the guide', text: 'Pick an exercise and move. Joint angles are measured live and compared with the correct-form rules for that exercise.' },
+  { title: 'See green or red', text: 'Your skeleton overlay turns green when your form is right and red when it needs fixing, with voice and on-screen guidance.' },
+  { title: 'Reps count themselves', text: 'Every completed repetition is counted automatically and scored correct or incorrect — no tapping, no guessing.' },
+  { title: 'Watch progress build', text: 'Sessions, repetitions and accuracy are saved to your dashboard, so improvement over days and weeks is visible.' },
+]
+
+export default function Home({ user }) {
   return (
-    <>
+    <main>
       <section className="hero">
         <div className="container">
-          <span className="tag">SDG 3 · Good Health and Well-Being</span>
-          <span className="tag">SDG 9 · Innovation</span>
+          <p className="eyebrow">Vision Based Rehabilitation Assistance</p>
           <h1>Physiotherapy exercises, checked by your camera — at home.</h1>
-          <p>RehabAssist uses computer vision (MediaPipe Pose) to watch your rehabilitation exercises in real time, tell you whether your form is correct, count your repetitions automatically, and track your recovery progress — without a physiotherapist having to stand next to you for every session.</p>
-          <div style={{ marginTop: 20 }}>
+          <p className="lead">
+            RehabAssist watches your movement through an ordinary camera, tells you the moment your
+            form drifts, counts every repetition, and keeps a clear record of your recovery.
+          </p>
+          <div className="hero-actions">
             {user ? (
-              <><Link className="btn" to="/session">Start a live session</Link><Link className="btn secondary" to="/dashboard">View my progress</Link></>
+              <>
+                <Link to="/session" className="btn">Start a live session</Link>
+                <Link to="/dashboard" className="btn secondary">View my progress</Link>
+              </>
             ) : (
-              <><Link className="btn" to="/register">Create a free account</Link><Link className="btn secondary" to="/exercises">Browse the exercises</Link></>
+              <>
+                <Link to="/register" className="btn">Create a free account</Link>
+                <Link to="/exercises" className="btn secondary">Browse the exercises</Link>
+              </>
             )}
           </div>
-        </div>
-      </section>
-
-      <section className="section">
-        <div className="container">
-          <h2>The problem</h2>
-          <p style={{ maxWidth: 760 }}>Most rehabilitation happens at home, unsupervised. When an exercise is performed with the wrong form, recovery slows down — and a wrong movement can cause re-injury. Clinics cannot watch every home session, and patients cannot tell on their own whether their knee reached the right angle or their arm rose high enough. RehabAssist closes that gap with nothing more than a standard webcam or a smartphone camera.</p>
-        </div>
-      </section>
-
-      <section className="section alt">
-        <div className="container">
-          <h2>How it works</h2>
-          <div className="grid cols-3" style={{ marginTop: 18 }}>
-            <div className="card"><div className="step-num">1</div><h3>Camera captures you</h3><p>Your webcam or phone camera streams video in the browser. The video never has to leave your device — pose detection runs locally on your machine.</p></div>
-            <div className="card"><div className="step-num">2</div><h3>Pose is analysed</h3><p>MediaPipe Pose detects 33 body landmarks — shoulders, hips, knees, elbows, ankles. Joint angles are calculated with simple trigonometry, for example whether your knee reaches 90° during a squat.</p></div>
-            <div className="card"><div className="step-num">3</div><h3>Instant feedback</h3><p>The skeleton overlay turns <strong style={{ color: 'var(--emerald)' }}>green for correct form</strong> and <strong style={{ color: 'var(--red)' }}>red for incorrect form</strong>, with voice and text guidance telling you exactly what to fix.</p></div>
-            <div className="card"><div className="step-num">4</div><h3>Reps counted for you</h3><p>A per-exercise state machine counts every repetition automatically and records whether it was performed correctly.</p></div>
-            <div className="card"><div className="step-num">5</div><h3>Progress you can see</h3><p>Every session is saved. Your dashboard shows sessions, repetitions, accuracy and how your form is improving over time.</p></div>
-            <div className="card"><div className="step-num">6</div><h3>Five guided exercises</h3><p>{EXERCISES.map((e) => e.name).join(' · ')} — each with clear instructions, target angles and the common mistakes to avoid.</p></div>
+          <div className="hero-stats" aria-label="Project facts">
+            <div><span className="num">5</span><span className="lbl">guided exercises</span></div>
+            <div><span className="num">33</span><span className="lbl">pose landmarks tracked</span></div>
+            <div><span className="num">100%</span><span className="lbl">in-browser — video stays private</span></div>
           </div>
         </div>
       </section>
 
       <section className="section">
-        <div className="container">
-          <h2>Why it matters</h2>
-          <div className="grid cols-2" style={{ marginTop: 14 }}>
-            <div className="card"><h3>SDG 3 — Good Health and Well-Being</h3><p>Safer, more effective home rehabilitation supports recovery and reduces the risk of re-injury, especially for patients who cannot travel to a clinic for every session.</p></div>
-            <div className="card"><h3>SDG 9 — Industry, Innovation and Infrastructure</h3><p>The system applies modern AI and computer-vision research to a real healthcare problem using commodity hardware — no sensors, wearables or special equipment.</p></div>
+        <div className="container grid cols-2" style={{ alignItems: 'start' }}>
+          <div>
+            <p className="eyebrow">The problem</p>
+            <h2>Home exercises fail without supervision</h2>
+            <p>
+              Physiotherapy only works when exercises are done correctly and consistently. At home
+              there is usually nobody watching: patients bend too little, rush, or compensate with
+              the wrong muscles. Wrong form slows recovery — and can cause a fresh injury.
+            </p>
+            <p>
+              RehabAssist closes that gap with computer vision. It measures the angles that matter
+              for each exercise and gives the kind of immediate correction a therapist would give
+              in the clinic.
+            </p>
           </div>
-          <div className="disclaimer" style={{ marginTop: 22 }}>
-            <strong>Important:</strong> RehabAssist is an exercise-form assistant built as a university research project. It is <strong>not a medical device</strong>, it does not diagnose any condition, and it is not a replacement for a qualified physiotherapist. Always follow the exercise programme prescribed by your own clinician, and stop and seek advice if an exercise causes pain.
+          <div className="card">
+            <h3>Why it helps</h3>
+            <ul>
+              <li><strong>Instant correction</strong> — feedback while you move, not after.</li>
+              <li><strong>Honest counts</strong> — shallow reps are scored incorrect, not hidden.</li>
+              <li><strong>Motivation</strong> — accuracy and improvement you can actually see.</li>
+              <li><strong>No special hardware</strong> — just the camera you already own.</li>
+              <li><strong>Private by design</strong> — pose processing runs on your device.</li>
+            </ul>
           </div>
         </div>
       </section>
 
-      <section className="section alt">
+      <section className="section" style={{ paddingTop: 0 }}>
         <div className="container">
-          <h2>Project team</h2>
-          <p style={{ marginTop: 10 }}>Lahore Garrison University — Department of Computer Science · Final Year Project (Industrial · Research and Development · Computer Vision / AI-ML)</p>
-          <div className="grid cols-2" style={{ marginTop: 14 }}>
-            <div className="card"><h3>Group members</h3><p>Abdul Sami — FA23-BSCS-194<br />Faraz Ashir — FA23-BSCS-195</p></div>
-            <div className="card"><h3>Supervision</h3><p>Supervisor: Sir Haseeb Ur Rehman<br />Co-Supervisor: Muhammad Nauman</p></div>
+          <p className="eyebrow">How RehabAssist works</p>
+          <h2>From camera to progress in five steps</h2>
+          <div className="grid cols-3 steps" style={{ marginTop: 24 }}>
+            {STEPS.map((s, i) => (
+              <article className="card" key={s.title}>
+                <div className="step-num" aria-hidden="true">{i + 1}</div>
+                <h3>{s.title}</h3>
+                <p className="muted" style={{ margin: 0 }}>{s.text}</p>
+              </article>
+            ))}
+            <article className="card" style={{ background: 'var(--brand-soft)', borderColor: 'var(--brand-tint)' }}>
+              <h3>Ready when you are</h3>
+              <p className="muted">Open the exercise library, pick a movement, and start your first guided session.</p>
+              <Link to="/exercises" className="btn">Browse the exercises</Link>
+            </article>
           </div>
         </div>
       </section>
-    </>
+
+      <section className="section" style={{ paddingTop: 0 }}>
+        <div className="container">
+          <p className="eyebrow">Exercise library</p>
+          <h2>Five exercises, measured properly</h2>
+          <div className="grid cols-5" style={{ marginTop: 24 }}>
+            {EXERCISES.map((e) => (
+              <article className="card" key={e.id}>
+                <span className="chip">{e.joint}</span>
+                <h3 style={{ marginTop: 12 }}>{e.name}</h3>
+                <p className="muted small">{e.focus}</p>
+                <p className="small" style={{ margin: 0 }}>{e.targetSummary}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="section" style={{ paddingTop: 0 }}>
+        <div className="container grid cols-2">
+          <article className="card">
+            <span className="chip">SDG 3</span>
+            <h3 style={{ marginTop: 12 }}>Good Health and Well-Being</h3>
+            <p className="muted" style={{ margin: 0 }}>
+              Safer, better-supervised rehabilitation at home supports recovery and reduces
+              avoidable re-injury — especially where therapist time is scarce.
+            </p>
+          </article>
+          <article className="card">
+            <span className="chip">SDG 9</span>
+            <h3 style={{ marginTop: 12 }}>Industry, Innovation and Infrastructure</h3>
+            <p className="muted" style={{ margin: 0 }}>
+              Applied computer vision on commodity hardware shows how AI innovation can extend
+              healthcare infrastructure without expensive new equipment.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section className="section" style={{ paddingTop: 0 }}>
+        <div className="container grid cols-2" style={{ alignItems: 'start' }}>
+          <div className="card">
+            <p className="eyebrow">Project team</p>
+            <h3>Final Year Project — Lahore Garrison University</h3>
+            <ul style={{ margin: 0 }}>
+              <li><strong>Abdul Sami</strong> — FA23-BSCS-194</li>
+              <li><strong>Faraz Ashir</strong> — FA23-BSCS-195</li>
+              <li><strong>Supervisor:</strong> Sir Haseeb Ur Rehman</li>
+              <li><strong>Co-Supervisor:</strong> Muhammad Nauman</li>
+            </ul>
+            <p className="muted small" style={{ marginTop: 12 }}>
+              Department of Computer Science · Computer Vision (AI/ML) · Industrial Research &amp; Development
+            </p>
+          </div>
+          <div className="disclaimer" role="note">
+            <strong>Important:</strong> RehabAssist is an exercise-form assistant, not a medical
+            device. It does not diagnose, treat, or replace the judgement of a qualified
+            physiotherapist. Always follow the exercise programme prescribed for you, and stop
+            and seek professional advice if you feel pain or dizziness.
+          </div>
+        </div>
+      </section>
+    </main>
   )
 }

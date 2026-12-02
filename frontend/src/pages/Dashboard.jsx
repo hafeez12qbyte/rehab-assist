@@ -1,95 +1,109 @@
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { currentUser, getSessions, summarise } from '../lib/store'
+import TrendChart from '../components/TrendChart'
 import { EXERCISES, accuracyOf } from '../lib/exercises'
+import { listSessions, summarise } from '../lib/store'
 
-function AccuracyChart({ sessions }) {
-  if (sessions.length < 2) return null
-  const sorted = [...sessions].sort((a, b) => new Date(a.date) - new Date(b.date))
-  const W = 640, H = 200, PAD = 34
-  const points = sorted.map((s, i) => {
-    const x = PAD + (i * (W - PAD * 2)) / (sorted.length - 1)
-    const y = H - PAD - (accuracyOf(s) / 100) * (H - PAD * 2)
-    return { x, y, acc: accuracyOf(s) }
-  })
-  const path = points.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto' }} role="img" aria-label="Accuracy trend chart">
-      {[0, 50, 100].map((v) => {
-        const y = H - PAD - (v / 100) * (H - PAD * 2)
-        return (<g key={v}><line x1={PAD} x2={W - PAD} y1={y} y2={y} stroke="#e2e8f0" /><text x={6} y={y + 4} fontSize="11" fill="#64748b">{v}%</text></g>)
-      })}
-      <path d={path} fill="none" stroke="#0f766e" strokeWidth="3" />
-      {points.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="5" fill="#059669" stroke="#fff" strokeWidth="2"><title>{p.acc}%</title></circle>)}
-    </svg>
-  )
+function formatMinutes(totalSeconds) {
+  const mins = Math.round(totalSeconds / 60)
+  return mins === 1 ? '1 min' : `${mins} mins`
 }
 
-export default function Dashboard() {
-  const user = currentUser()
-  const sessions = getSessions(user.email)
-  const stats = summarise(sessions)
+export default function Dashboard({ user }) {
+  const sessions = useMemo(() => listSessions(user.id), [user.id])
+  const stats = useMemo(() => summarise(sessions), [sessions])
 
-  if (!sessions.length) {
+  const perExercise = useMemo(() => EXERCISES.map((e) => {
+    const mine = sessions.filter((s) => s.exerciseId === e.id)
+    const reps = mine.reduce((sum, s) => sum + s.totalReps, 0)
+    const correct = mine.reduce((sum, s) => sum + s.correctReps, 0)
+    return {
+      id: e.id, name: e.name, sessions: mine.length, reps,
+      accuracy: reps ? Math.round((correct / reps) * 100) : null,
+    }
+  }).filter((row) => row.sessions > 0), [sessions])
+
+  const firstName = user.name.split(' ')[0]
+
+  if (sessions.length === 0) {
     return (
-      <section className="section"><div className="container">
-        <h1 style={{ fontSize: '2rem' }}>Progress Dashboard</h1>
-        <div className="empty-state" style={{ marginTop: 20 }}>
-          <h3 style={{ color: 'var(--ink)' }}>No sessions yet, {user.name.split(' ')[0]}</h3>
-          <p>Complete your first live session and your progress — sessions, repetitions, accuracy and improvement — will appear here.</p>
-          <Link className="btn" to="/session">Start your first session</Link>
+      <main className="container section">
+        <div className="card empty-state">
+          <p className="eyebrow">Progress dashboard</p>
+          <h3>No sessions yet, {firstName}</h3>
+          <p>
+            Complete your first live session and your progress — sessions, repetitions, accuracy
+            and improvement — will appear here.
+          </p>
+          <Link to="/session" className="btn">Start your first session</Link>
         </div>
-      </div></section>
+      </main>
     )
   }
 
-  const perExercise = EXERCISES.map((ex) => {
-    const list = sessions.filter((s) => s.exerciseId === ex.id)
-    return { ex, count: list.length, reps: list.reduce((a, s) => a + s.totalReps, 0), correct: list.reduce((a, s) => a + s.correctReps, 0) }
-  }).filter((r) => r.count > 0)
-
   return (
-    <section className="section"><div className="container">
-      <h1 style={{ fontSize: '2rem' }}>Progress Dashboard</h1>
-      <p style={{ color: 'var(--slate)' }}>Welcome back, {user.name}. Here is how your rehabilitation is progressing.</p>
-
-      <div className="kpi-grid" style={{ marginTop: 20 }}>
-        <div className="kpi"><div className="num">{stats.totalSessions}</div><div className="lbl">Total sessions</div></div>
-        <div className="kpi"><div className="num">{stats.totalReps}</div><div className="lbl">Total repetitions</div></div>
-        <div className="kpi"><div className="num">{stats.avgAccuracy}%</div><div className="lbl">Average accuracy</div></div>
-        <div className="kpi"><div className="num">{Math.round(stats.totalSeconds / 60)} min</div><div className="lbl">Time exercised</div></div>
+    <main className="container">
+      <div className="page-head">
+        <p className="eyebrow">Progress dashboard</p>
+        <h2>{firstName}&rsquo;s progress</h2>
       </div>
-
-      {stats.improvement !== null && (
-        <div className="card" style={{ marginTop: 20 }}>
-          <h3>Improvement</h3>
-          <p>{stats.improvement > 0
-            ? <>Your accuracy in recent sessions is <strong style={{ color: 'var(--emerald)' }}>{stats.improvement}% higher</strong> than in your first sessions. Keep going.</>
-            : stats.improvement < 0
-              ? <>Your recent accuracy is <strong style={{ color: 'var(--amber)' }}>{Math.abs(stats.improvement)}% lower</strong> than your first sessions — slow down and focus on form over speed.</>
-              : <>Your accuracy is holding steady compared with your first sessions.</>}</p>
+      <div className="section" style={{ paddingTop: 20, display: 'grid', gap: 20 }}>
+        <div className="kpis">
+          <div className="card kpi"><span className="num">{stats.totalSessions}</span><br /><span className="lbl">Sessions completed</span></div>
+          <div className="card kpi"><span className="num">{stats.totalReps}</span><br /><span className="lbl">Total repetitions</span></div>
+          <div className="card kpi"><span className="num">{stats.avgAccuracy}%</span><br /><span className="lbl">Average accuracy</span></div>
+          <div className="card kpi"><span className="num">{formatMinutes(stats.totalSeconds)}</span><br /><span className="lbl">Time exercising</span></div>
+          <div className="card kpi">
+            <span className="num">
+              {stats.improvement === null
+                ? '—'
+                : <span className={stats.improvement >= 0 ? 'delta-up' : 'delta-down'}>{stats.improvement >= 0 ? '+' : ''}{stats.improvement}%</span>}
+            </span><br />
+            <span className="lbl">Improvement (recent vs first sessions)</span>
+          </div>
         </div>
-      )}
 
-      <div className="card" style={{ marginTop: 20 }}>
-        <h3>Accuracy trend</h3>
-        {sessions.length >= 2
-          ? <AccuracyChart sessions={sessions} />
-          : <p style={{ color: 'var(--muted)' }}>Complete one more session and your accuracy trend chart will appear here.</p>}
-      </div>
+        <div className="card">
+          <h3>Accuracy trend</h3>
+          {sessions.length >= 2 ? (
+            <>
+              <TrendChart sessions={sessions} />
+              <p className="muted small" style={{ margin: 0 }}>
+                Latest session accuracy: <strong>{accuracyOf(sessions[0])}%</strong> — {sessions[0].exerciseName}.
+              </p>
+            </>
+          ) : (
+            <p className="muted" style={{ margin: 0 }}>
+              Complete one more session and your accuracy trend chart will appear here.
+            </p>
+          )}
+        </div>
 
-      <div className="card" style={{ marginTop: 20 }}>
-        <h3>Per-exercise breakdown</h3>
-        <table>
-          <thead><tr><th>Exercise</th><th>Sessions</th><th>Reps</th><th>Correct</th><th>Accuracy</th></tr></thead>
-          <tbody>
-            {perExercise.map(({ ex, count, reps, correct }) => {
-              const acc = reps ? Math.round((correct / reps) * 100) : 0
-              return (<tr key={ex.id}><td>{ex.name}</td><td>{count}</td><td>{reps}</td><td>{correct}</td><td className={acc >= 80 ? 'acc-good' : acc >= 50 ? 'acc-mid' : 'acc-low'}>{acc}%</td></tr>)
-            })}
-          </tbody>
-        </table>
-        <p style={{ marginTop: 16 }}><Link className="btn" to="/session">Start a new session</Link>{' '}<Link className="btn secondary" to="/history">View session history</Link></p>
+        <div className="card">
+          <h3>Per-exercise breakdown</h3>
+          <div className="table-scroll">
+            <table className="data">
+              <thead>
+                <tr><th>Exercise</th><th>Sessions</th><th>Repetitions</th><th>Accuracy</th></tr>
+              </thead>
+              <tbody>
+                {perExercise.map((row) => (
+                  <tr key={row.id}>
+                    <td>{row.name}</td>
+                    <td>{row.sessions}</td>
+                    <td>{row.reps}</td>
+                    <td>{row.accuracy}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="button-row" style={{ marginTop: 18 }}>
+            <Link to="/session" className="btn">Start another session</Link>
+            <Link to="/history" className="btn secondary">View session history</Link>
+          </div>
+        </div>
       </div>
-    </div></section>
+    </main>
   )
 }

@@ -1,44 +1,55 @@
-import { NavLink, Link, useNavigate } from 'react-router-dom'
-import { currentUser, logoutUser } from '../lib/store'
+import { useState } from 'react'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { logoutUser } from '../lib/store'
 
-export default function Nav() {
-  const user = currentUser()
+export default function Nav({ user, onLogout }) {
+  const [open, setOpen] = useState(false)
   const navigate = useNavigate()
-  const onLogout = () => { logoutUser(); navigate('/'); window.location.reload() }
+  const close = () => setOpen(false)
+
+  const handleLogout = () => {
+    logoutUser()
+    onLogout()
+    close()
+    navigate('/')
+  }
+
   return (
     <header className="site-header">
-      <div className="header-inner">
-        <Link to="/" className="logo"><span className="logo-mark">✚</span> RehabAssist</Link>
-        <nav className="main-nav">
-          <NavLink to="/" end>Home</NavLink>
-          <NavLink to="/exercises">Exercises</NavLink>
-          {user && <NavLink to="/session">Live Session</NavLink>}
-          {user && <NavLink to="/dashboard">Dashboard</NavLink>}
-          {user && <NavLink to="/history">History</NavLink>}
-          {!user && <NavLink to="/login">Login</NavLink>}
-          {!user && <NavLink to="/register">Register</NavLink>}
+      <div className="container nav-wrap">
+        <Link to="/" className="logo" onClick={close}>
+          Rehab<span>Assist</span>
+        </Link>
+        <button
+          type="button"
+          className="nav-toggle"
+          aria-label={open ? 'Close menu' : 'Open menu'}
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? '✕' : '☰'}
+        </button>
+        <nav className={`main-nav${open ? ' open' : ''}`} aria-label="Main">
+          <NavLink to="/" end onClick={close}>Home</NavLink>
+          <NavLink to="/exercises" onClick={close}>Exercises</NavLink>
+          {user ? (
+            <>
+              <NavLink to="/session" onClick={close}>Live Session</NavLink>
+              <NavLink to="/dashboard" onClick={close}>Dashboard</NavLink>
+              <NavLink to="/history" onClick={close}>History</NavLink>
+              <span className="nav-user">
+                <span className="who" title={user.email}>{user.name}</span>
+                <button type="button" className="btn ghost small-btn" onClick={handleLogout}>Log out</button>
+              </span>
+            </>
+          ) : (
+            <>
+              <NavLink to="/login" onClick={close}>Log in</NavLink>
+              <Link to="/register" className="btn small-btn" onClick={close}>Create account</Link>
+            </>
+          )}
         </nav>
-        {user && (
-          <div className="nav-user">
-            <span>{user.name}</span>
-            <button className="btn ghost small" onClick={onLogout}>Log out</button>
-          </div>
-        )}
       </div>
     </header>
-  )
-}
-
-export function Footer() {
-  return (
-    <footer className="site-footer">
-      <div className="container">
-        <p><strong style={{ color: '#fff' }}>RehabAssist</strong> — Vision Based Rehabilitation Assistance</p>
-        <p>Final Year Project, Department of Computer Science, Lahore Garrison University.<br />
-          Developed by Abdul Sami (FA23-BSCS-194) and Faraz Ashir (FA23-BSCS-195) ·
-          Supervisor: Sir Haseeb Ur Rehman · Co-Supervisor: Muhammad Nauman</p>
-        <p style={{ fontSize: '.88rem' }}>RehabAssist is an exercise-form assistant. It is not a medical device and does not replace the diagnosis or treatment of a qualified physiotherapist.</p>
-      </div>
-    </footer>
   )
 }

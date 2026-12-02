@@ -1,77 +1,96 @@
-// Node check for the angle maths + rep-counting state machine.
-// Run: node scripts/check-logic.mjs
-import { calculateAngle, RepCounter, EXERCISES, evaluateForm, getExercise } from '../src/lib/exercises.js'
+// Node checks for the pure movement logic in src/lib/exercises.js.
+// Run: node scripts/check-logic.mjs  (no dependencies required)
+import {
+  EXERCISES, RepCounter, calculateAngle, evaluateForm, framingScore, getExercise, LM,
+} from '../src/lib/exercises.js'
 
-let failures = 0
-const eq = (label, got, want) => {
-  const ok = got === want
-  if (!ok) failures++
-  console.log(`${ok ? 'PASS' : 'FAIL'} ${label}: got ${got}, want ${want}`)
+let passed = 0
+let failed = 0
+function check(label, actual, expected) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected)
+  if (ok) { passed += 1; console.log(`  PASS  ${label}`) }
+  else { failed += 1; console.log(`  FAIL  ${label} — expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`) }
 }
 
-// --- angle maths (points on a plane) ---
-// Straight line: a(0,1) b(0,0) c(0,-1) -> 180
-eq('straight line angle', calculateAngle({ x: 0, y: 1 }, { x: 0, y: 0 }, { x: 0, y: -1 }), 180)
-// Right angle: a(0,1) b(0,0) c(1,0) -> 90
-eq('right angle', calculateAngle({ x: 0, y: 1 }, { x: 0, y: 0 }, { x: 1, y: 0 }), 90)
-// 45 degrees
-eq('45 degree angle', calculateAngle({ x: 0, y: 1 }, { x: 0, y: 0 }, { x: 1, y: -1 }), 135)
+// --- calculateAngle ---------------------------------------------------------
+console.log('calculateAngle')
+check('straight line = 180', calculateAngle({ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }), 180)
+check('right angle = 90', calculateAngle({ x: 0, y: 1 }, { x: 0, y: 0 }, { x: 1, y: 0 }), 90)
+check('45 degrees', calculateAngle({ x: 0, y: 1 }, { x: 0, y: 0 }, { x: 1, y: 1 }), 45)
+check('missing point = null', calculateAngle(null, { x: 0, y: 0 }, { x: 1, y: 0 }), null)
 
-// --- rep counting: squat (direction down) ---
-function runAngles(exerciseId, angles) {
-  const counter = new RepCounter(getExercise(exerciseId).counter)
-  const events = []
-  angles.forEach((a) => { const e = counter.update(a); if (e) events.push(e) })
-  return { counter, events }
-}
-const feed = (seq, steps = 5) => {
-  // expand a keyframe sequence into smooth steps so thresholds are crossed gradually
-  const out = []
-  for (let i = 0; i < seq.length - 1; i++) {
-    for (let s = 0; s < steps; s++) out.push(Math.round(seq[i] + ((seq[i + 1] - seq[i]) * s) / steps))
+// --- RepCounter + evaluateForm, generically for every exercise --------------
+function feed(counter, angles) {
+  let completions = []
+  for (const a of angles) {
+    const r = counter.update(a)
+    if (r) completions.push(r)
   }
-  out.push(seq[seq.length - 1])
-  return out
+  return completions
 }
 
-// One good squat: 170 -> 85 (good depth) -> 170
-let r = runAngles('squat', feed([170, 85, 170]))
-eq('squat good rep total', r.counter.total, 1)
-eq('squat good rep correct', r.counter.correct, 1)
-// One shallow squat: 170 -> 130 (crosses mid 140, never reaches 110) -> 170 = incorrect rep
-r = runAngles('squat', feed([170, 130, 170]))
-eq('squat shallow rep total', r.counter.total, 1)
-eq('squat shallow rep correct', r.counter.correct, 0)
-// Small wobble that never crosses mid threshold = no rep
-r = runAngles('squat', feed([170, 155, 170]))
-eq('squat wobble no rep', r.counter.total, 0)
-// Three good squats in a row
-r = runAngles('squat', feed([170, 90, 170, 88, 170, 95, 170]))
-eq('squat x3 total', r.counter.total, 3)
-eq('squat x3 correct', r.counter.correct, 3)
+for (const ex of EXERCISES) {
+  console.log(`\n${ex.name}`)
+  const { direction, midThreshold, returnThreshold, correctExtreme } = ex.counter
+  const down = direction === 'down'
+  const rest = down ? returnThreshold + 15 : returnThreshold - 15
+  const goodExtreme = down ? correctExtreme - 15 : correctExtreme + 15
+  const shallowExtreme = down ? correctExtreme + 12 : correctExtreme - 12
+  // sanity: the shallow attempt must actually start (cross mid) but not score correct
+  const shallowStarts = down ? shallowExtreme <= midThreshold : shallowExtreme >= midThreshold
 
-// Bicep curl (down): good curl to 45
-r = runAngles('bicep-curl', feed([170, 45, 170]))
-eq('curl good rep', r.counter.correct, 1)
-// Shoulder abduction (up): raise to 120 = correct, raise to 65 = incorrect
-r = runAngles('shoulder-abduction', feed([15, 120, 15]))
-eq('abduction good rep', r.counter.correct, 1)
-r = runAngles('shoulder-abduction', feed([15, 65, 15]))
-eq('abduction low rep total', r.counter.total, 1)
-eq('abduction low rep correct', r.counter.correct, 0)
-// Knee extension (up): straighten to 172 = correct
-r = runAngles('knee-extension', feed([90, 172, 90]))
-eq('knee extension good rep', r.counter.correct, 1)
-// Leg raise (down): hip to 85 = correct
-r = runAngles('leg-raise', feed([175, 85, 175]))
-eq('leg raise good rep', r.counter.correct, 1)
+  let c = new RepCounter(ex.counter)
+  let done = feed(c, [rest, rest, goodExtreme, goodExtreme, rest])
+  check('one good rep completes once', done.length, 1)
+  check('one good rep is correct', done[0]?.correct, true)
+  check('counter totals after good rep', [c.total, c.correct, c.incorrect], [1, 1, 0])
 
-// --- form evaluation ---
-eq('squat deep is correct', evaluateForm(getExercise('squat'), 95).status, 'correct')
-eq('squat shallow is incorrect', evaluateForm(getExercise('squat'), 130).status, 'incorrect')
-eq('squat standing is neutral', evaluateForm(getExercise('squat'), 170).status, 'neutral')
-eq('abduction high is correct', evaluateForm(getExercise('shoulder-abduction'), 110).status, 'correct')
-eq('all exercises present', EXERCISES.length, 5)
+  if (shallowStarts) {
+    c = new RepCounter(ex.counter)
+    done = feed(c, [rest, shallowExtreme, rest])
+    check('one shallow rep completes once', done.length, 1)
+    check('shallow rep is incorrect', done[0]?.correct, false)
+  }
 
-console.log(failures ? `\n${failures} FAILURE(S)` : '\nALL CHECKS PASSED')
-process.exit(failures ? 1 : 0)
+  c = new RepCounter(ex.counter)
+  done = feed(c, [rest, goodExtreme, rest, goodExtreme, rest, goodExtreme, rest])
+  check('three good reps counted', [done.length, c.total, c.correct], [3, 3, 3])
+
+  c = new RepCounter(ex.counter)
+  done = feed(c, [rest, rest, rest])
+  check('no movement = no reps', [done.length, c.total], [0, 0])
+
+  c = new RepCounter(ex.counter)
+  done = feed(c, [null, rest, undefined, goodExtreme, null, rest])
+  check('null angles are ignored safely', [done.length, c.total], [1, 1])
+
+  check('evaluateForm at good extreme = correct', evaluateForm(ex, goodExtreme).status, 'correct')
+  if (shallowStarts) check('evaluateForm at shallow extreme = incorrect', evaluateForm(ex, shallowExtreme).status, 'incorrect')
+  check('evaluateForm at rest = neutral', evaluateForm(ex, rest).status, 'neutral')
+  check('evaluateForm with no angle = neutral', evaluateForm(ex, null).status, 'neutral')
+}
+
+// --- getAngle from synthetic landmarks --------------------------------------
+console.log('\ngetAngle from synthetic landmarks')
+function landmarksWith(map) {
+  const lm = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 0.99 }))
+  for (const [idx, pt] of Object.entries(map)) lm[Number(idx)] = { ...pt, visibility: 0.99 }
+  return lm
+}
+// Both knees bent at exactly 90°: hip above knee, ankle to the side of knee.
+const squatLm = landmarksWith({
+  [LM.LEFT_HIP]: { x: 0.4, y: 0.3 }, [LM.LEFT_KNEE]: { x: 0.4, y: 0.55 }, [LM.LEFT_ANKLE]: { x: 0.65, y: 0.55 },
+  [LM.RIGHT_HIP]: { x: 0.6, y: 0.3 }, [LM.RIGHT_KNEE]: { x: 0.6, y: 0.55 }, [LM.RIGHT_ANKLE]: { x: 0.85, y: 0.55 },
+})
+check('squat getAngle at 90° knees', getExercise('squat').getAngle(squatLm), 90)
+// Left elbow fully straight (180°): shoulder–elbow–wrist colinear.
+const curlLm = landmarksWith({
+  [LM.LEFT_SHOULDER]: { x: 0.3, y: 0.3 }, [LM.LEFT_ELBOW]: { x: 0.3, y: 0.5 }, [LM.LEFT_WRIST]: { x: 0.3, y: 0.7 },
+})
+check('curl getAngle with straight arm', getExercise('bicep-curl').getAngle(curlLm), 180)
+check('framingScore with visible landmarks = ~0.99', Math.round(framingScore(squatLm, getExercise('squat')) * 100), 99)
+check('framingScore with no landmarks = 0', framingScore(null, getExercise('squat')), 0)
+check('getExercise falls back to first exercise', getExercise('nope').id, 'squat')
+
+console.log(`\n${passed} passed, ${failed} failed`)
+process.exit(failed ? 1 : 0)

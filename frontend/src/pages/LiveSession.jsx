@@ -1,69 +1,89 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { Pose, POSE_CONNECTIONS } from '@mediapipe/pose'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Pose } from '@mediapipe/pose'
 import { Camera } from '@mediapipe/camera_utils'
 import { drawConnectors, drawLandmarks } from '@mediapipe/drawing_utils'
-import { EXERCISES, getExercise, RepCounter, evaluateForm, framingScore, accuracyOf } from '../lib/exercises'
-import { currentUser, saveSession } from '../lib/store'
+import { POSE_CONNECTIONS } from '@mediapipe/pose'
+import {
+  EXERCISES, RepCounter, evaluateForm, framingScore, getExercise,
+} from '../lib/exercises'
+import { addSession } from '../lib/store'
 
-function speak(text, force = false) {
-  if (!('speechSynthesis' in window)) return
-  const now = Date.now()
-  if (!force && now - (speak._last || 0) < 3500) return
-  if (!force && speak._lastText === text) return
-  speak._last = now
-  speak._lastText = text
-  window.speechSynthesis.cancel()
-  const u = new SpeechSynthesisUtterance(text)
-  u.rate = 1.02
-  window.speechSynthesis.speak(u)
+const FORM_COLORS = { correct: '#22c55e', incorrect: '#ef4444', neutral: '#e2e8f0' }
+const FRAMING_MIN = 0.5
+const UI_THROTTLE_MS = 120
+
+const IDLE_SNAPSHOT = {
+  angle: null, status: 'neutral', message: 'Press “Start camera” when you are ready.',
+  framing: 1, total: 0, correct: 0, incorrect: 0,
 }
 
-export default function LiveSession() {
-  const user = currentUser()
-  const [params] = useSearchParams()
-  const [exerciseId, setExerciseId] = useState(params.get('exercise') || 'squat')
-  const exercise = getExercise(exerciseId)
+function formatTime(totalSec) {
+  const m = Math.floor(totalSec / 60)
+  const s = totalSec % 60
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
+export default function LiveSession({ user }) {
+  const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const [exerciseId, setExerciseId] = useState(() => getExercise(searchParams.get('exercise')).id)
+  const exercise = useMemo(() => getExercise(exerciseId), [exerciseId])
+
+  const [phase, setPhase] = useState('idle') // idle | starting | running | error
+  const [paused, setPaused] = useState(false)
+  const [voiceOn, setVoiceOn] = useState(true)
+  const [targetReps, setTargetReps] = useState(10)
+  const [elapsedSec, setElapsedSec] = useState(0)
+  const [snapshot, setSnapshot] = useState(IDLE_SNAPSHOT)
+  const [errorMsg, setErrorMsg] = useState('')
+  const [saveError, setSaveError] = useState('')
 
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
   const poseRef = useRef(null)
   const cameraRef = useRef(null)
   const counterRef = useRef(new RepCounter(exercise.counter))
+  const exerciseRef = useRef(exercise)
   const pausedRef = useRef(false)
   const voiceRef = useRef(true)
-  const statusRef = useRef('neutral')
   const lastUiRef = useRef(0)
+  const lastVoiceWarnRef = useRef(0)
+  const startedAtRef = useRef(null)
 
-  const [cameraOn, setCameraOn] = useState(false)
-  const [paused, setPaused] = useState(false)
-  const [angle, setAngle] = useState(null)
-  const [feedback, setFeedback] = useState({ status: 'neutral', message: 'Start the camera, step back so your full body is in frame, then begin.' })
-  const [reps, setReps] = useState({ total: 0, correct: 0 })
-  const [targetReps, setTargetReps] = useState(10)
-  const [seconds, setSeconds] = useState(0)
-  const [framingBad, setFramingBad] = useState(false)
-  const [voiceOn, setVoiceOn] = useState(true)
-  const [error, setError] = useState('')
-  const [savedSummary, setSavedSummary] = useState(null)
+  // Keep the frame-loop refs in sync with the latest render values.
+  useEffect(() => { exerciseRef.current = exercise }, [exercise])
+  useEffect(() => { pausedRef.current = paused }, [paused])
+  useEffect(() => { voiceRef.current = voiceOn }, [voiceOn])
 
-  // Timer
-  useEffect(() => {
-    if (!cameraOn || paused) return undefined
-    const t = setInterval(() => setSeconds((s) => s + 1), 1000)
-    return () => clearInterval(t)
-  }, [cameraOn, paused])
-
-  const resetCounts = useCallback((exId) => {
-    counterRef.current = new RepCounter(getExercise(exId).counter)
-    setReps({ total: 0, correct: 0 })
-    setSeconds(0)
-    setAngle(null)
-    setSavedSummary(null)
-    setFeedback({ status: 'neutral', message: 'Start the camera, step back so your full body is in frame, then begin.' })
+  const speak = useCallback((text) => {
+    if (!voiceRef.current || !('speechSynthesis' in window)) return
+    window.speechSynthesis.cancel()
+    const utter = new SpeechSynthesisUtterance(text)
+    utter.rate = 1.02
+    window.speechSynthesis.speak(utter)
   }, [])
 
-  const changeExercise = (id) => { setExerciseId(id); resetCounts(id) }
+  // Session clock — ticks only while running and unpaused.
+  useEffect(() => {
+    if (phase !== 'running' || paused) return undefined
+    const t = setInterval(() => setElapsedSec((s) => s + 1), 1000)
+    return () => clearInterval(t)
+  }, [phase, paused])
+
+  const resetCounters = useCallback((ex) => {
+    counterRef.current = new RepCounter(ex.counter)
+    setSnapshot(IDLE_SNAPSHOT)
+    setElapsedSec(0)
+    setSaveError('')
+    startedAtRef.current = null
+  }, [])
+
+  const handleExerciseChange = (e) => {
+    const next = getExercise(e.target.value)
+    setExerciseId(next.id)
+    resetCounters(next)
+  }
 
   const onResults = useCallback((results) => {
     const canvas = canvasRef.current
@@ -76,211 +96,227 @@ export default function LiveSession() {
     }
     ctx.save()
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    const landmarks = results.poseLandmarks
-    if (landmarks) {
-      const color = statusRef.current === 'correct' ? '#22c55e' : statusRef.current === 'incorrect' ? '#ef4444' : '#e2e8f0'
-      drawConnectors(ctx, landmarks, POSE_CONNECTIONS, { color, lineWidth: 4 })
-      drawLandmarks(ctx, landmarks, { color: '#ffffff', fillColor: color, lineWidth: 2, radius: 4 })
 
-      const exNow = getExercise(exerciseIdRef.current)
-      const a = exNow.getAngle(landmarks)
-      const score = framingScore(landmarks, exNow)
-      const now = Date.now()
-      if (now - lastUiRef.current > 120) {
-        lastUiRef.current = now
-        setAngle(a)
-        setFramingBad(score < 0.5)
-        if (score < 0.5) {
-          setFeedback({ status: 'incorrect', message: 'I cannot see you clearly — step back and make sure your full body is in frame, with good lighting.' })
-          statusRef.current = 'incorrect'
-        } else if (!pausedRef.current) {
-          const fb = evaluateForm(exNow, a)
-          statusRef.current = fb.status
-          setFeedback(fb)
-          if (voiceRef.current && fb.status === 'incorrect') speak(fb.message)
-        }
+    const landmarks = results.poseLandmarks
+    const ex = exerciseRef.current
+    if (landmarks) {
+      const angle = ex.getAngle(landmarks)
+      const form = evaluateForm(ex, angle)
+      const framing = framingScore(landmarks, ex)
+      const completion = pausedRef.current ? null : counterRef.current.update(angle)
+
+      drawConnectors(ctx, landmarks, POSE_CONNECTIONS, {
+        color: FORM_COLORS[form.status], lineWidth: 3,
+      })
+      drawLandmarks(ctx, landmarks, { color: '#ffffff', fillColor: FORM_COLORS[form.status], radius: 3 })
+
+      if (completion) {
+        const c = counterRef.current
+        speak(completion.correct
+          ? `Rep ${c.total}. Good form.`
+          : `Rep ${c.total}. ${ex.tooShallowText}`)
       }
-      if (!pausedRef.current && score >= 0.5 && a !== null) {
-        const event = counterRef.current.update(a)
-        if (event) {
-          const total = counterRef.current.total
-          const correct = counterRef.current.correct
-          setReps({ total, correct })
-          if (voiceRef.current) {
-            speak(event.correct ? `Rep ${total}. Good form.` : `Rep ${total}. Check your form.`, true)
-          }
-        }
+      if (framing < FRAMING_MIN && Date.now() - lastVoiceWarnRef.current > 8000) {
+        lastVoiceWarnRef.current = Date.now()
+        speak('I cannot see you clearly. Step back so your whole body is in the frame.')
+      }
+
+      const now = performance.now()
+      if (now - lastUiRef.current >= UI_THROTTLE_MS) {
+        lastUiRef.current = now
+        const c = counterRef.current
+        setSnapshot({
+          angle, status: form.status, message: form.message, framing,
+          total: c.total, correct: c.correct, incorrect: c.incorrect,
+        })
       }
     }
     ctx.restore()
-  }, [])
-
-  const exerciseIdRef = useRef(exerciseId)
-  exerciseIdRef.current = exerciseId
+  }, [speak])
 
   const startCamera = async () => {
-    setError('')
+    setErrorMsg('')
+    setSaveError('')
+    setPhase('starting')
     try {
       if (!poseRef.current) {
-        const pose = new Pose({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}` })
-        pose.setOptions({ modelComplexity: 1, smoothLandmarks: true, enableSegmentation: false, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 })
+        const pose = new Pose({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`,
+        })
+        pose.setOptions({
+          modelComplexity: 1,
+          smoothLandmarks: true,
+          enableSegmentation: false,
+          minDetectionConfidence: 0.5,
+          minTrackingConfidence: 0.5,
+        })
         pose.onResults(onResults)
         poseRef.current = pose
-      } else {
-        poseRef.current.onResults(onResults)
       }
       if (!cameraRef.current) {
-        const cam = new Camera(videoRef.current, {
-          onFrame: async () => { await poseRef.current.send({ image: videoRef.current }) },
-          width: 960, height: 720,
+        cameraRef.current = new Camera(videoRef.current, {
+          onFrame: async () => {
+            if (!pausedRef.current && videoRef.current) {
+              await poseRef.current.send({ image: videoRef.current })
+            }
+          },
+          width: 640,
+          height: 480,
         })
-        cameraRef.current = cam
       }
+      if (!startedAtRef.current) startedAtRef.current = new Date().toISOString()
       await cameraRef.current.start()
-      setCameraOn(true)
-      setPaused(false)
-      pausedRef.current = false
-      if (voiceRef.current) speak('Camera started. Step back so your full body is in frame.', true)
+      setPhase('running')
+      speak(`Starting ${exerciseRef.current.name}. ${exerciseRef.current.restText}`)
     } catch (err) {
-      console.error(err)
-      setError('Camera could not be started. Please allow camera permission in your browser and try again. RehabAssist needs camera access for pose detection — the video is processed on this device only.')
+      console.error('Camera start failed:', err)
+      setPhase('error')
+      setErrorMsg('The camera could not be started. Check that you allowed camera permission, that no other app is using it, and that you are connected to the internet (the pose model loads once from a CDN).')
     }
   }
 
-  const stopCamera = () => {
-    if (cameraRef.current) cameraRef.current.stop()
-    setCameraOn(false)
+  const stopCamera = useCallback(() => {
+    try { cameraRef.current?.stop() } catch { /* already stopped */ }
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel()
+    setPhase('idle')
     setPaused(false)
-    pausedRef.current = false
-  }
+  }, [])
 
+  // Full cleanup on unmount — camera, model and speech never leak.
   useEffect(() => () => {
-    if (cameraRef.current) cameraRef.current.stop()
-    if (poseRef.current) poseRef.current.close()
+    try { cameraRef.current?.stop() } catch { /* noop */ }
+    try { poseRef.current?.close() } catch { /* noop */ }
     if ('speechSynthesis' in window) window.speechSynthesis.cancel()
   }, [])
 
-  const togglePause = () => {
-    const next = !paused
-    setPaused(next)
-    pausedRef.current = next
-  }
-
-  const toggleVoice = () => {
-    const next = !voiceOn
-    setVoiceOn(next)
-    voiceRef.current = next
-    if (!next && 'speechSynthesis' in window) window.speechSynthesis.cancel()
-  }
-
-  const endSession = () => {
-    stopCamera()
-    if (reps.total === 0) {
-      setError('No repetitions were recorded, so there is nothing to save yet. Start the camera and complete at least one rep, then end the session.')
+  const endAndSave = () => {
+    const c = counterRef.current
+    if (c.total === 0) {
+      setSaveError('Nothing to save yet — complete at least one repetition first. A partial movement that returns to the start position counts as one rep.')
       return
     }
-    setError('')
-    const record = saveSession(user.email, {
-      exerciseId,
+    addSession(user.id, {
+      exerciseId: exercise.id,
       exerciseName: exercise.name,
-      date: new Date().toISOString(),
-      durationSeconds: seconds,
-      totalReps: reps.total,
-      correctReps: reps.correct,
-      targetReps,
+      startedAt: startedAtRef.current ?? new Date().toISOString(),
+      durationSec: elapsedSec,
+      totalReps: c.total,
+      correctReps: c.correct,
+      incorrectReps: c.incorrect,
     })
-    setSavedSummary(record)
-    if (voiceRef.current) speak(`Session saved. ${reps.total} repetitions, ${accuracyOf(record)} percent correct.`, true)
+    stopCamera()
+    navigate('/dashboard')
   }
 
-  const mm = String(Math.floor(seconds / 60)).padStart(2, '0')
-  const ss = String(seconds % 60).padStart(2, '0')
-  const accuracy = reps.total ? Math.round((reps.correct / reps.total) * 100) : 0
-  const targetPct = Math.min(100, Math.round((reps.total / Math.max(1, targetReps)) * 100))
+  const running = phase === 'running' || phase === 'starting'
+  const progress = targetReps > 0 ? Math.min(100, Math.round((snapshot.total / targetReps) * 100)) : 0
+  const accuracy = snapshot.total ? Math.round((snapshot.correct / snapshot.total) * 100) : null
 
   return (
-    <section className="section">
-      <div className="container">
-        <h1 style={{ fontSize: '2rem' }}>Live Session</h1>
-        <p style={{ color: 'var(--slate)', maxWidth: 760 }}>Your camera video is processed on this device by MediaPipe Pose — nothing is uploaded. The skeleton turns <strong style={{ color: 'var(--emerald)' }}>green when your form is correct</strong> and <strong style={{ color: 'var(--red)' }}>red when it needs fixing</strong>.</p>
+    <main className="container">
+      <div className="page-head">
+        <p className="eyebrow">Live session</p>
+        <h2>Camera-checked exercise</h2>
+        <p className="lead">Your video is processed on this device only — nothing is uploaded.</p>
+      </div>
 
-        <div className="session-layout" style={{ marginTop: 20 }}>
-          <div>
-            <div className="camera-box">
-              <video ref={videoRef} playsInline muted />
-              <canvas ref={canvasRef} width={960} height={720} />
-              {cameraOn && <span className={`status-pill ${feedback.status}`}>{feedback.status === 'correct' ? 'CORRECT FORM' : feedback.status === 'incorrect' ? 'CHECK YOUR FORM' : 'GET READY'}</span>}
-              {cameraOn && angle !== null && <span className="angle-badge">{exercise.joint}: {angle}°</span>}
-              {!cameraOn && (
-                <div className="camera-placeholder">
-                  <div>
-                    <p style={{ fontSize: '1.1rem', fontWeight: 700 }}>Camera is off</p>
-                    <p>Choose your exercise, then start the camera.<br />{exercise.camera}</p>
-                    <button className="btn" onClick={startCamera}>Start camera</button>
-                  </div>
-                </div>
-              )}
-            </div>
-            {framingBad && cameraOn && <div className="framing-warning">Step back — make sure your full body is in frame and the room is well lit, so the camera can track your joints.</div>}
-            <div className={`feedback-box ${feedback.status}`} aria-live="polite">{feedback.message}</div>
-            {error && <div className="form-error">{error}</div>}
-            {savedSummary && (
-              <div className="form-ok">
-                Session saved: {savedSummary.totalReps} reps · {savedSummary.correctReps} correct · {accuracyOf(savedSummary)}% accuracy.
-                {' '}<Link to="/dashboard">View dashboard</Link> · <Link to="/history">View history</Link>
+      <div className="section session-layout" style={{ paddingTop: 24 }}>
+        <div>
+          <div className="stage">
+            <video ref={videoRef} playsInline muted aria-label="Your camera feed" />
+            <canvas ref={canvasRef} aria-hidden="true" />
+            {!running && phase !== 'error' && (
+              <div className="stage-placeholder">
+                <strong style={{ fontSize: '1.1rem', color: '#fff' }}>Camera is off</strong>
+                <span>Set up using the guidance on the right, then start the camera.<br />Full body in frame, good light, 2–3 metres back.</span>
               </div>
             )}
+            {running && (
+              <>
+                <span className={`pill ${snapshot.status}`} role="status">
+                  {paused ? 'PAUSED' : snapshot.status === 'correct' ? '✓ CORRECT FORM' : snapshot.status === 'incorrect' ? '✗ CHECK YOUR FORM' : 'GET READY'}
+                </span>
+                <span className="angle-badge">
+                  <span className="num">{snapshot.angle === null ? '—' : `${snapshot.angle}°`}</span>
+                  <span className="lbl">{exercise.joint} angle</span>
+                </span>
+                {snapshot.framing < FRAMING_MIN && !paused && (
+                  <span className="framing-warning">⚠ You are not fully visible — step back and make sure your whole body is in the frame.</span>
+                )}
+              </>
+            )}
           </div>
+          {phase === 'error' && <p className="form-error" role="alert" style={{ marginTop: 16 }}>{errorMsg}</p>}
+          {saveError && <p className="form-error" role="alert" style={{ marginTop: 16 }}>{saveError}</p>}
+          <div className="button-row" style={{ marginTop: 16 }}>
+            {!running ? (
+              <button type="button" className="btn" onClick={startCamera}>Start camera</button>
+            ) : (
+              <>
+                <button type="button" className="btn secondary" onClick={() => setPaused((p) => !p)}>
+                  {paused ? 'Resume' : 'Pause'}
+                </button>
+                <button type="button" className="btn ghost" onClick={stopCamera}>Stop camera</button>
+                <button type="button" className="btn" onClick={endAndSave}>End &amp; save session</button>
+              </>
+            )}
+          </div>
+        </div>
 
+        <div className="side-stack">
           <div className="card">
-            <div className="form">
-              <label htmlFor="exercise">Exercise</label>
-              <select id="exercise" value={exerciseId} onChange={(e) => changeExercise(e.target.value)} disabled={cameraOn}>
+            <div className="field" style={{ marginBottom: 12 }}>
+              <label htmlFor="exercise-select">Exercise</label>
+              <select id="exercise-select" value={exerciseId} onChange={handleExerciseChange}>
                 {EXERCISES.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
               </select>
-              <label htmlFor="target">Target repetitions</label>
-              <select id="target" value={targetReps} onChange={(e) => setTargetReps(Number(e.target.value))}>
+            </div>
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label htmlFor="target-reps">Target repetitions</label>
+              <select id="target-reps" value={targetReps} onChange={(e) => setTargetReps(Number(e.target.value))}>
                 {[5, 8, 10, 12, 15, 20].map((n) => <option key={n} value={n}>{n} reps</option>)}
               </select>
             </div>
+          </div>
 
+          <div className="card">
             <div className="stat-row">
-              <div className="stat"><div className="num">{reps.total}</div><div className="lbl">Reps</div></div>
-              <div className="stat"><div className="num" style={{ color: 'var(--emerald)' }}>{reps.correct}</div><div className="lbl">Correct</div></div>
-              <div className="stat"><div className="num" style={{ color: 'var(--red)' }}>{reps.total - reps.correct}</div><div className="lbl">Incorrect</div></div>
+              <div className="stat-box"><span className="num">{snapshot.total}</span><span className="lbl">Reps</span></div>
+              <div className="stat-box"><span className="num good">{snapshot.correct}</span><span className="lbl">Correct</span></div>
+              <div className="stat-box"><span className="num bad">{snapshot.incorrect}</span><span className="lbl">Incorrect</span></div>
             </div>
-            <div className="stat-row" style={{ gridTemplateColumns: '1fr 1fr' }}>
-              <div className="stat"><div className="num">{accuracy}%</div><div className="lbl">Accuracy</div></div>
-              <div className="stat"><div className="num">{mm}:{ss}</div><div className="lbl">Time</div></div>
+            <div style={{ marginTop: 14 }}>
+              <div className="toggle-row small" style={{ marginBottom: 6 }}>
+                <span><strong>{snapshot.total}</strong> of {targetReps} target reps</span>
+                <span>{accuracy === null ? '—' : `${accuracy}% accuracy`} · {formatTime(elapsedSec)}</span>
+              </div>
+              <div className="progress-track" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
+                <div className="progress-fill" style={{ width: `${progress}%` }} />
+              </div>
             </div>
-            <p style={{ fontWeight: 600, fontSize: '.9rem', marginBottom: 6 }}>Target progress: {reps.total} / {targetReps} reps{reps.total >= targetReps ? ' — target reached, well done!' : ''}</p>
-            <div className="progress-track"><div className="progress-fill" style={{ width: `${targetPct}%` }} /></div>
+            <div className={`feedback-box ${snapshot.status}`} style={{ marginTop: 14 }} role="status" aria-live="polite">
+              {paused ? 'Session paused. Resume when you are ready.' : snapshot.message}
+            </div>
+            <div className="toggle-row" style={{ marginTop: 14 }}>
+              <span className="small"><strong>Voice feedback</strong><br /><span className="muted">Spoken rep counts and corrections</span></span>
+              <button type="button" className="btn ghost small-btn" aria-pressed={voiceOn} onClick={() => setVoiceOn((v) => !v)}>
+                {voiceOn ? 'On' : 'Off'}
+              </button>
+            </div>
+          </div>
 
-            <div className="controls-row">
-              {!cameraOn ? (
-                <button className="btn" onClick={startCamera}>Start camera</button>
-              ) : (
-                <>
-                  <button className="btn secondary" onClick={togglePause}>{paused ? 'Resume' : 'Pause'}</button>
-                  <button className="btn danger" onClick={endSession}>End &amp; save session</button>
-                </>
-              )}
-              <button className="btn ghost" onClick={toggleVoice}>{voiceOn ? 'Voice: On' : 'Voice: Off'}</button>
-              <button className="btn ghost" onClick={() => resetCounts(exerciseId)} disabled={cameraOn}>Reset counts</button>
-            </div>
-
-            <div style={{ marginTop: 18 }}>
-              <h3 style={{ fontSize: '1rem' }}>Target for this exercise</h3>
-              <p style={{ fontSize: '.93rem' }}>{exercise.targetSummary}</p>
-              <h3 style={{ fontSize: '1rem' }}>Watch out for</h3>
-              <ul style={{ fontSize: '.93rem', paddingLeft: 18, margin: 0 }}>
-                {exercise.mistakes.slice(0, 3).map((m) => <li key={m}>{m}</li>)}
-              </ul>
-              <p style={{ fontSize: '.85rem', color: 'var(--muted)', marginTop: 12 }}>Full instructions are in the <Link to="/exercises">Exercise Library</Link>. Stop if any movement causes pain.</p>
-            </div>
+          <div className="card">
+            <h3>Camera setup — {exercise.name}</h3>
+            <p className="small muted">{exercise.camera}</p>
+            <h4 style={{ margin: '10px 0 6px' }}>Target</h4>
+            <p className="small" style={{ margin: 0 }}>{exercise.targetSummary}</p>
+            <h4 style={{ margin: '12px 0 6px' }}>Remember</h4>
+            <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+              {exercise.mistakes.slice(0, 3).map((m) => <li key={m}>{m}</li>)}
+            </ul>
           </div>
         </div>
       </div>
-    </section>
+    </main>
   )
 }

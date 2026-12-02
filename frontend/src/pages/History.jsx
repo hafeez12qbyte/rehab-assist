@@ -1,67 +1,84 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { currentUser, getSessions, deleteSession } from '../lib/store'
 import { accuracyOf } from '../lib/exercises'
+import { deleteSession, listSessions } from '../lib/store'
 
-function fmtDate(iso) {
-  const d = new Date(iso)
-  return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
-}
-function fmtDuration(sec) {
+function formatDuration(sec) {
   if (!sec) return '—'
-  return `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, '0')}s`
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return m ? `${m}m ${String(s).padStart(2, '0')}s` : `${s}s`
 }
 
-export default function History() {
-  const user = currentUser()
-  const [sessions, setSessions] = useState(() => getSessions(user.email))
+function formatDate(iso) {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, {
+    dateStyle: 'medium', timeStyle: 'short',
+  })
+}
 
-  if (!sessions.length) {
+export default function History({ user }) {
+  const [sessions, setSessions] = useState(() => listSessions(user.id))
+
+  const handleDelete = (session) => {
+    const when = formatDate(session.startedAt)
+    if (!window.confirm(`Delete the ${session.exerciseName} session from ${when}? This cannot be undone.`)) return
+    deleteSession(user.id, session.id)
+    setSessions(listSessions(user.id))
+  }
+
+  if (sessions.length === 0) {
     return (
-      <section className="section"><div className="container">
-        <h1 style={{ fontSize: '2rem' }}>Session History</h1>
-        <div className="empty-state" style={{ marginTop: 20 }}>
-          <h3 style={{ color: 'var(--ink)' }}>Nothing here yet</h3>
-          <p>Every live session you finish is recorded here with its repetitions and accuracy.</p>
-          <Link className="btn" to="/session">Start a live session</Link>
+      <main className="container section">
+        <div className="card empty-state">
+          <p className="eyebrow">Session history</p>
+          <h3>Nothing here yet</h3>
+          <p>Every session you complete and save will be listed here with its repetitions and accuracy.</p>
+          <Link to="/session" className="btn">Start a live session</Link>
         </div>
-      </div></section>
+      </main>
     )
   }
 
-  const sorted = [...sessions].sort((a, b) => new Date(b.date) - new Date(a.date))
-  const onDelete = (id) => {
-    if (window.confirm('Delete this session record? This cannot be undone.')) {
-      setSessions(deleteSession(user.email, id))
-    }
-  }
-
   return (
-    <section className="section"><div className="container">
-      <h1 style={{ fontSize: '2rem' }}>Session History</h1>
-      <p style={{ color: 'var(--slate)' }}>{sessions.length} recorded session{sessions.length === 1 ? '' : 's'}, most recent first.</p>
-      <div className="card" style={{ marginTop: 18, padding: 6 }}>
-        <table>
-          <thead><tr><th>Date</th><th>Exercise</th><th>Duration</th><th>Reps</th><th>Correct</th><th>Incorrect</th><th>Accuracy</th><th></th></tr></thead>
-          <tbody>
-            {sorted.map((s) => {
-              const acc = accuracyOf(s)
-              return (
-                <tr key={s.id}>
-                  <td>{fmtDate(s.date)}</td>
-                  <td>{s.exerciseName}</td>
-                  <td>{fmtDuration(s.durationSeconds)}</td>
-                  <td>{s.totalReps}</td>
-                  <td>{s.correctReps}</td>
-                  <td>{s.totalReps - s.correctReps}</td>
-                  <td className={acc >= 80 ? 'acc-good' : acc >= 50 ? 'acc-mid' : 'acc-low'}>{acc}%</td>
-                  <td><button className="btn ghost small" onClick={() => onDelete(s.id)}>Delete</button></td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+    <main className="container">
+      <div className="page-head">
+        <p className="eyebrow">Session history</p>
+        <h2>Your past sessions</h2>
+        <p className="lead">{sessions.length} saved {sessions.length === 1 ? 'session' : 'sessions'}, most recent first.</p>
       </div>
-    </div></section>
+      <div className="section" style={{ paddingTop: 20 }}>
+        <div className="card">
+          <div className="table-scroll">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>Date</th><th>Exercise</th><th>Duration</th>
+                  <th>Reps</th><th>Correct</th><th>Incorrect</th><th>Accuracy</th><th><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {sessions.map((s) => (
+                  <tr key={s.id}>
+                    <td>{formatDate(s.startedAt)}</td>
+                    <td>{s.exerciseName}</td>
+                    <td>{formatDuration(s.durationSec)}</td>
+                    <td>{s.totalReps}</td>
+                    <td>{s.correctReps}</td>
+                    <td>{s.incorrectReps}</td>
+                    <td><strong>{accuracyOf(s)}%</strong></td>
+                    <td>
+                      <button type="button" className="btn ghost small-btn" onClick={() => handleDelete(s)}>
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </main>
   )
 }

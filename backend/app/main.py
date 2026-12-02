@@ -1,14 +1,22 @@
-"""RehabAssist backend — FastAPI + SQLAlchemy.
+"""RehabAssist v2 API — FastAPI + SQLAlchemy.
 
-Vision Based Rehabilitation Assistance (Lahore Garrison University FYP).
-Runs on local SQLite by default; set DATABASE_URL to a PostgreSQL URL
-(e.g. postgresql+psycopg2://user:pass@host:5432/rehabassist) for production,
-as declared on the FYP registration form (PostgreSQL / Cloud RDS).
+Endpoints
+  GET    /health            service status
+  POST   /auth/register     201, duplicate email -> 409
+  POST   /auth/login        bearer token, wrong password -> 401
+  POST   /sessions          201 (auth), invalid rep counts -> 422
+  GET    /sessions          caller's sessions, newest first (auth)
+  GET    /sessions/summary  aggregate stats (auth)
+  DELETE /sessions/{id}     204 (auth, own sessions only)
 
-Password hashing uses PBKDF2-HMAC-SHA256 from the Python standard library
-(hashlib), so no extra auth dependency is required. Auth tokens are
-HMAC-signed with the stdlib as well (set SECRET_KEY in production).
+DATABASE_URL selects the database (SQLite file by default, PostgreSQL in
+production). Passwords are hashed with PBKDF2-HMAC-SHA256 and auth tokens
+are HMAC-signed — both from the Python standard library, so the service has
+no auth dependency beyond FastAPI/SQLAlchemy themselves.
 """
+
+from __future__ import annotations
+
 import base64
 import hashlib
 import hmac
@@ -16,100 +24,166 @@ import json
 import os
 import secrets
 import time
-from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, create_engine
-from sqlalchemy.orm import Session as DbSession, declarative_base, relationship, sessionmaker
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field, field_validator, model_validator
+from sqlalchemy import ForeignKey, Integer, String, create_engine, select
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./rehabassist.db")
-SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-secret-change-in-production")
+# ---------------------------------------------------------------------------
+# Configuration & database
+# ---------------------------------------------------------------------------
+DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///./rehabassist.db")
+TOKEN_SECRET = os.environ.get("TOKEN_SECRET", "dev-only-change-me-in-production")
 TOKEN_TTL_SECONDS = 7 * 24 * 3600
 
-connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
-engine = create_engine(DATABASE_URL, connect_args=connect_args)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-Base = declarative_base()
+_connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
+engine = create_engine(DATABASE_URL, connect_args=_connect_args)
+SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
-# ---------------------------------------------------------------- models
+class Base(DeclarativeBase):
+    pass
+
+
 class User(Base):
     __tablename__ = "users"
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String(120), nullable=False)
-    email = Column(String(255), unique=True, index=True, nullable=False)
-    password_hash = Column(String(255), nullable=False)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
-    sessions = relationship("ExerciseSession", back_populates="user", cascade="all, delete-orphan")
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    email: Mapped[str] = mapped_column(String(254), unique=True, index=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
 
 
 class ExerciseSession(Base):
-    __tablename__ = "sessions"
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
-    exercise_id = Column(String(60), nullable=False)
-    exercise_name = Column(String(120), nullable=False)
-    date = Column(DateTime, default=lambda: datetime.now(timezone.utc))
-    duration_seconds = Column(Integer, default=0)
-    total_reps = Column(Integer, nullable=False)
-    correct_reps = Column(Integer, nullable=False)
-    target_reps = Column(Integer, default=10)
-    user = relationship("User", back_populates="sessions")
+    __tablename__ = "exercise_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True, nullable=False)
+    exercise_id: Mapped[str] = mapped_column(String(60), nullable=False)
+    exercise_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    started_at: Mapped[str] = mapped_column(String(40), nullable=False)
+    duration_sec: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    total_reps: Mapped[int] = mapped_column(Integer, nullable=False)
+    correct_reps: Mapped[int] = mapped_column(Integer, nullable=False)
+    incorrect_reps: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
 Base.metadata.create_all(bind=engine)
 
 
-# ---------------------------------------------------------------- security
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+DbDep = Annotated[Session, Depends(get_db)]
+
+# ---------------------------------------------------------------------------
+# Password hashing (PBKDF2-HMAC-SHA256, stdlib) and HMAC bearer tokens
+# ---------------------------------------------------------------------------
+_PBKDF2_ROUNDS = 260_000
+
+
 def hash_password(password: str) -> str:
-    salt = secrets.token_hex(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 200_000).hex()
-    return f"pbkdf2_sha256$200000${salt}${digest}"
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, _PBKDF2_ROUNDS)
+    return f"pbkdf2_sha256${_PBKDF2_ROUNDS}${salt.hex()}${digest.hex()}"
 
 
 def verify_password(password: str, stored: str) -> bool:
     try:
-        _algo, iterations, salt, digest = stored.split("$")
-        candidate = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), int(iterations)).hex()
-        return hmac.compare_digest(candidate, digest)
-    except Exception:
+        _, rounds, salt_hex, digest_hex = stored.split("$")
+        digest = hashlib.pbkdf2_hmac(
+            "sha256", password.encode(), bytes.fromhex(salt_hex), int(rounds)
+        )
+        return hmac.compare_digest(digest.hex(), digest_hex)
+    except (ValueError, TypeError):
         return False
 
 
-def make_token(user_id: int) -> str:
-    payload = {"sub": user_id, "exp": int(time.time()) + TOKEN_TTL_SECONDS}
-    body = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
-    sig = hmac.new(SECRET_KEY.encode(), body.encode(), hashlib.sha256).hexdigest()
-    return f"{body}.{sig}"
+def _b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 
-def read_token(token: str) -> int:
+def create_token(user_id: int) -> str:
+    payload = _b64(json.dumps({"sub": user_id, "exp": int(time.time()) + TOKEN_TTL_SECONDS}).encode())
+    signature = _b64(hmac.new(TOKEN_SECRET.encode(), payload.encode(), hashlib.sha256).digest())
+    return f"{payload}.{signature}"
+
+
+def read_token(token: str) -> int | None:
     try:
-        body, sig = token.split(".")
-        expected = hmac.new(SECRET_KEY.encode(), body.encode(), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(sig, expected):
-            raise ValueError("bad signature")
-        payload = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
-        if payload["exp"] < int(time.time()):
-            raise ValueError("expired")
-        return int(payload["sub"])
-    except Exception:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
+        payload, signature = token.split(".")
+        expected = _b64(hmac.new(TOKEN_SECRET.encode(), payload.encode(), hashlib.sha256).digest())
+        if not hmac.compare_digest(signature, expected):
+            return None
+        data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        if int(data["exp"]) < int(time.time()):
+            return None
+        return int(data["sub"])
+    except (ValueError, KeyError, TypeError):
+        return None
 
 
-# ---------------------------------------------------------------- schemas
+bearer = HTTPBearer(auto_error=False)
+
+
+def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    db: DbDep,
+) -> User:
+    user_id = read_token(credentials.credentials) if credentials else None
+    user = db.get(User, user_id) if user_id else None
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid authentication token",
+        )
+    return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
+
+# ---------------------------------------------------------------------------
+# Schemas (Pydantic v2)
+# ---------------------------------------------------------------------------
 class RegisterIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
-    email: str = Field(min_length=3, max_length=255)
+    email: str = Field(max_length=254)
     password: str = Field(min_length=6, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def email_must_look_valid(cls, value: str) -> str:
+        value = value.strip().lower()
+        if "@" not in value or "." not in value.rsplit("@", 1)[-1]:
+            raise ValueError("Enter a valid email address")
+        return value
+
+    @field_validator("name")
+    @classmethod
+    def name_must_not_be_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Name must not be blank")
+        return value
 
 
 class LoginIn(BaseModel):
     email: str
     password: str
+
+    @field_validator("email")
+    @classmethod
+    def normalise_email(cls, value: str) -> str:
+        return value.strip().lower()
 
 
 class UserOut(BaseModel):
@@ -124,24 +198,32 @@ class AuthOut(BaseModel):
 
 
 class SessionIn(BaseModel):
-    exercise_id: str
-    exercise_name: str
-    duration_seconds: int = 0
-    total_reps: int = Field(ge=0)
+    exercise_id: str = Field(min_length=1, max_length=60)
+    exercise_name: str = Field(min_length=1, max_length=120)
+    started_at: str = Field(min_length=1, max_length=40)
+    duration_sec: int = Field(default=0, ge=0)
+    total_reps: int = Field(ge=1)
     correct_reps: int = Field(ge=0)
-    target_reps: int = 10
-    date: Optional[datetime] = None
+    incorrect_reps: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def rep_counts_must_reconcile(self) -> "SessionIn":
+        if self.correct_reps > self.total_reps:
+            raise ValueError("correct_reps cannot exceed total_reps")
+        if self.correct_reps + self.incorrect_reps != self.total_reps:
+            raise ValueError("correct_reps + incorrect_reps must equal total_reps")
+        return self
 
 
 class SessionOut(BaseModel):
     id: int
     exercise_id: str
     exercise_name: str
-    date: datetime
-    duration_seconds: int
+    started_at: str
+    duration_sec: int
     total_reps: int
     correct_reps: int
-    target_reps: int
+    incorrect_reps: int
     accuracy: int
 
 
@@ -149,103 +231,109 @@ class SummaryOut(BaseModel):
     total_sessions: int
     total_reps: int
     correct_reps: int
-    avg_accuracy: int
     total_seconds: int
+    avg_accuracy: int
 
 
-# ---------------------------------------------------------------- app
-app = FastAPI(title="RehabAssist API", version="1.0.0",
-              description="Backend for Vision Based Rehabilitation Assistance (LGU FYP).")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+def session_out(row: ExerciseSession) -> SessionOut:
+    accuracy = round(row.correct_reps / row.total_reps * 100) if row.total_reps else 0
+    return SessionOut(
+        id=row.id,
+        exercise_id=row.exercise_id,
+        exercise_name=row.exercise_name,
+        started_at=row.started_at,
+        duration_sec=row.duration_sec,
+        total_reps=row.total_reps,
+        correct_reps=row.correct_reps,
+        incorrect_reps=row.incorrect_reps,
+        accuracy=accuracy,
+    )
 
 
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-def get_current_user(authorization: str = Header(default=""), db: DbSession = Depends(get_db)) -> User:
-    if not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing bearer token")
-    user_id = read_token(authorization.removeprefix("Bearer ").strip())
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
-    return user
-
-
-def to_session_out(s: ExerciseSession) -> SessionOut:
-    accuracy = round(s.correct_reps / s.total_reps * 100) if s.total_reps else 0
-    return SessionOut(id=s.id, exercise_id=s.exercise_id, exercise_name=s.exercise_name,
-                      date=s.date, duration_seconds=s.duration_seconds or 0,
-                      total_reps=s.total_reps, correct_reps=s.correct_reps,
-                      target_reps=s.target_reps or 10, accuracy=accuracy)
+# ---------------------------------------------------------------------------
+# Application & routes
+# ---------------------------------------------------------------------------
+app = FastAPI(title="RehabAssist API", version="2.0.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.get("/health")
-def health():
-    return {"status": "ok", "service": "rehabassist-api"}
+def health() -> dict[str, str]:
+    return {"status": "ok"}
 
 
-@app.post("/auth/register", response_model=AuthOut, status_code=201)
-def register(body: RegisterIn, db: DbSession = Depends(get_db)):
-    email = body.email.strip().lower()
-    if "@" not in email or "." not in email:
-        raise HTTPException(status_code=422, detail="Invalid email address")
-    if db.query(User).filter(User.email == email).first():
-        raise HTTPException(status_code=409, detail="An account with this email already exists")
-    user = User(name=body.name.strip(), email=email, password_hash=hash_password(body.password))
+@app.post("/auth/register", response_model=AuthOut, status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterIn, db: DbDep) -> AuthOut:
+    existing = db.scalar(select(User).where(User.email == payload.email))
+    if existing is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+    user = User(name=payload.name, email=payload.email, password_hash=hash_password(payload.password))
     db.add(user)
     db.commit()
     db.refresh(user)
-    return AuthOut(token=make_token(user.id), user=UserOut(id=user.id, name=user.name, email=user.email))
+    return AuthOut(token=create_token(user.id), user=UserOut(id=user.id, name=user.name, email=user.email))
 
 
 @app.post("/auth/login", response_model=AuthOut)
-def login(body: LoginIn, db: DbSession = Depends(get_db)):
-    user = db.query(User).filter(User.email == body.email.strip().lower()).first()
-    if not user or not verify_password(body.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-    return AuthOut(token=make_token(user.id), user=UserOut(id=user.id, name=user.name, email=user.email))
+def login(payload: LoginIn, db: DbDep) -> AuthOut:
+    user = db.scalar(select(User).where(User.email == payload.email))
+    if user is None or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
+    return AuthOut(token=create_token(user.id), user=UserOut(id=user.id, name=user.name, email=user.email))
 
 
-@app.post("/sessions", response_model=SessionOut, status_code=201)
-def create_session(body: SessionIn, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
-    if body.correct_reps > body.total_reps:
-        raise HTTPException(status_code=422, detail="correct_reps cannot exceed total_reps")
-    s = ExerciseSession(user_id=user.id, exercise_id=body.exercise_id, exercise_name=body.exercise_name,
-                        date=body.date or datetime.now(timezone.utc), duration_seconds=body.duration_seconds,
-                        total_reps=body.total_reps, correct_reps=body.correct_reps, target_reps=body.target_reps)
-    db.add(s)
+@app.post("/sessions", response_model=SessionOut, status_code=status.HTTP_201_CREATED)
+def create_session(payload: SessionIn, db: DbDep, user: CurrentUser) -> SessionOut:
+    row = ExerciseSession(
+        user_id=user.id,
+        exercise_id=payload.exercise_id,
+        exercise_name=payload.exercise_name,
+        started_at=payload.started_at,
+        duration_sec=payload.duration_sec,
+        total_reps=payload.total_reps,
+        correct_reps=payload.correct_reps,
+        incorrect_reps=payload.incorrect_reps,
+    )
+    db.add(row)
     db.commit()
-    db.refresh(s)
-    return to_session_out(s)
+    db.refresh(row)
+    return session_out(row)
 
 
-@app.get("/sessions", response_model=List[SessionOut])
-def list_sessions(user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
-    rows = db.query(ExerciseSession).filter(ExerciseSession.user_id == user.id).order_by(ExerciseSession.date.desc()).all()
-    return [to_session_out(s) for s in rows]
-
-
-@app.delete("/sessions/{session_id}", status_code=204)
-def delete_session(session_id: int, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
-    s = db.query(ExerciseSession).filter(ExerciseSession.id == session_id, ExerciseSession.user_id == user.id).first()
-    if not s:
-        raise HTTPException(status_code=404, detail="Session not found")
-    db.delete(s)
-    db.commit()
-    return None
+@app.get("/sessions", response_model=list[SessionOut])
+def list_sessions(db: DbDep, user: CurrentUser) -> list[SessionOut]:
+    rows = db.scalars(
+        select(ExerciseSession)
+        .where(ExerciseSession.user_id == user.id)
+        .order_by(ExerciseSession.id.desc())
+    ).all()
+    return [session_out(r) for r in rows]
 
 
 @app.get("/sessions/summary", response_model=SummaryOut)
-def summary(user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
-    rows = db.query(ExerciseSession).filter(ExerciseSession.user_id == user.id).all()
-    total_reps = sum(s.total_reps for s in rows)
-    correct = sum(s.correct_reps for s in rows)
-    return SummaryOut(total_sessions=len(rows), total_reps=total_reps, correct_reps=correct,
-                      avg_accuracy=round(correct / total_reps * 100) if total_reps else 0,
-                      total_seconds=sum(s.duration_seconds or 0 for s in rows))
+def summary(db: DbDep, user: CurrentUser) -> SummaryOut:
+    rows = db.scalars(select(ExerciseSession).where(ExerciseSession.user_id == user.id)).all()
+    total_reps = sum(r.total_reps for r in rows)
+    correct_reps = sum(r.correct_reps for r in rows)
+    return SummaryOut(
+        total_sessions=len(rows),
+        total_reps=total_reps,
+        correct_reps=correct_reps,
+        total_seconds=sum(r.duration_sec for r in rows),
+        avg_accuracy=round(correct_reps / total_reps * 100) if total_reps else 0,
+    )
+
+
+@app.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_session(session_id: int, db: DbDep, user: CurrentUser) -> Response:
+    row = db.get(ExerciseSession, session_id)
+    if row is None or row.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    db.delete(row)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

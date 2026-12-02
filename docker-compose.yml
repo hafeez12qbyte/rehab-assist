@@ -1,28 +1,31 @@
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:16
     environment:
-      POSTGRES_USER: rehabassist
-      POSTGRES_PASSWORD: rehabassist
       POSTGRES_DB: rehabassist
+      POSTGRES_USER: rehabassist
+      POSTGRES_PASSWORD: rehabassist-dev-password
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
       - "5432:5432"
+
   backend:
     build: ./backend
     environment:
-      DATABASE_URL: postgresql+psycopg2://rehabassist:rehabassist@db:5432/rehabassist
-      SECRET_KEY: change-me-in-production
-    ports:
-      - "8000:8000"
+      DATABASE_URL: postgresql+psycopg2://rehabassist:rehabassist-dev-password@db:5432/rehabassist
+      TOKEN_SECRET: change-me-in-production
     depends_on:
       - db
+    ports:
+      - "8000:8000"
+
   frontend:
     build: ./frontend
-    ports:
-      - "8080:80"
     depends_on:
       - backend
+    ports:
+      - "8080:80"
+
 volumes:
   pgdata:
