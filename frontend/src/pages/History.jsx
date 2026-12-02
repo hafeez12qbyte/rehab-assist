@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { accuracyOf } from '../lib/exercises'
 import { deleteSession, listSessions } from '../lib/store'
@@ -18,13 +18,34 @@ function formatDate(iso) {
 }
 
 export default function History({ user }) {
-  const [sessions, setSessions] = useState(() => listSessions(user.id))
+  const [sessions, setSessions] = useState([])
+  const [loading, setLoading] = useState(true)
 
-  const handleDelete = (session) => {
+  useEffect(() => {
+    let live = true
+    listSessions(user.id)
+      .then((list) => { if (live) setSessions(list) })
+      .finally(() => { if (live) setLoading(false) })
+    return () => { live = false }
+  }, [user.id])
+
+  const handleDelete = async (session) => {
     const when = formatDate(session.startedAt)
     if (!window.confirm(`Delete the ${session.exerciseName} session from ${when}? This cannot be undone.`)) return
-    deleteSession(user.id, session.id)
-    setSessions(listSessions(user.id))
+    await deleteSession(user.id, session.id)
+    setSessions(await listSessions(user.id))
+  }
+
+  if (loading) {
+    return (
+      <main className="container section">
+        <div className="card empty-state">
+          <p className="eyebrow">Session history</p>
+          <h3>Loading your sessions…</h3>
+          <p>Fetching your saved sessions.</p>
+        </div>
+      </main>
+    )
   }
 
   if (sessions.length === 0) {

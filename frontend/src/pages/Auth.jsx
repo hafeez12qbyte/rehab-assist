@@ -17,18 +17,25 @@ export default function Auth({ mode, onAuth }) {
   const navigate = useNavigate()
   const [fields, setFields] = useState({ name: '', email: '', password: '', confirm: '' })
   const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const set = (key) => (e) => setFields((f) => ({ ...f, [key]: e.target.value }))
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
     const problem = validate(mode, fields)
     if (problem) { setError(problem); return }
-    const result = isRegister
-      ? registerUser({ name: fields.name, email: fields.email, password: fields.password })
-      : loginUser({ email: fields.email, password: fields.password })
-    if (result.error) { setError(result.error); return }
-    onAuth()
-    navigate(isRegister ? '/exercises' : '/dashboard', { replace: true })
+    setSubmitting(true)
+    setError('')
+    try {
+      const result = isRegister
+        ? await registerUser({ name: fields.name, email: fields.email, password: fields.password })
+        : await loginUser({ email: fields.email, password: fields.password })
+      if (result.error) { setError(result.error); return }
+      onAuth()
+      navigate(isRegister ? '/exercises' : '/dashboard', { replace: true })
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -42,8 +49,8 @@ export default function Auth({ mode, onAuth }) {
               : 'Log in to continue to your sessions and progress.'}
           </p>
           <p className="form-note">
-            Demo build — accounts are stored in this browser only, so use this same browser to
-            log back in. The production build stores accounts on the server.
+            Accounts are stored securely on the server — log in from any device with the
+            same email and password.
           </p>
           {error && <p className="form-error" role="alert">{error}</p>}
           <form onSubmit={handleSubmit} noValidate>
@@ -67,8 +74,8 @@ export default function Auth({ mode, onAuth }) {
                 <input id="auth-confirm" type="password" autoComplete="new-password" value={fields.confirm} onChange={set('confirm')} placeholder="Type the password again" />
               </div>
             )}
-            <button type="submit" className="btn" style={{ width: '100%' }}>
-              {isRegister ? 'Create account' : 'Log in'}
+            <button type="submit" className="btn" style={{ width: '100%' }} disabled={submitting}>
+              {submitting ? 'Please wait…' : isRegister ? 'Create account' : 'Log in'}
             </button>
           </form>
         </div>

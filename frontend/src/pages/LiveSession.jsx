@@ -208,13 +208,13 @@ export default function LiveSession({ user }) {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel()
   }, [])
 
-  const endAndSave = () => {
+  const endAndSave = async () => {
     const c = counterRef.current
     if (c.total === 0) {
       setSaveError('Nothing to save yet — complete at least one repetition first. A partial movement that returns to the start position counts as one rep.')
       return
     }
-    addSession(user.id, {
+    await addSession(user.id, {
       exerciseId: exercise.id,
       exerciseName: exercise.name,
       startedAt: startedAtRef.current ?? new Date().toISOString(),

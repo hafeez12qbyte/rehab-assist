@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import TrendChart from '../components/TrendChart'
 import { EXERCISES, accuracyOf } from '../lib/exercises'
@@ -10,7 +10,17 @@ function formatMinutes(totalSeconds) {
 }
 
 export default function Dashboard({ user }) {
-  const sessions = useMemo(() => listSessions(user.id), [user.id])
+  const [sessions, setSessions] = useState([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    let live = true
+    listSessions(user.id)
+      .then((list) => { if (live) setSessions(list) })
+      .finally(() => { if (live) setLoading(false) })
+    return () => { live = false }
+  }, [user.id])
+
   const stats = useMemo(() => summarise(sessions), [sessions])
 
   const perExercise = useMemo(() => EXERCISES.map((e) => {
@@ -24,6 +34,18 @@ export default function Dashboard({ user }) {
   }).filter((row) => row.sessions > 0), [sessions])
 
   const firstName = user.name.split(' ')[0]
+
+  if (loading) {
+    return (
+      <main className="container section">
+        <div className="card empty-state">
+          <p className="eyebrow">Progress dashboard</p>
+          <h3>Loading your progress…</h3>
+          <p>Fetching your sessions.</p>
+        </div>
+      </main>
+    )
+  }
 
   if (sessions.length === 0) {
     return (

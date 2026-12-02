@@ -23,7 +23,7 @@ export default class ErrorBoundary extends Component {
         <main className="container section">
           <div className="card empty-state" role="alert">
             <h3>Something went wrong on this page</h3>
-            <p>Your saved sessions are still safe in this browser. Reloading usually fixes it.</p>
+            <p>Your account and saved sessions are stored on the server, so nothing is lost. Reloading usually fixes it.</p>
             <button type="button" className="btn" onClick={() => window.location.reload()}>
               Reload the page
             </button>
