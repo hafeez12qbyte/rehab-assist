@@ -78,7 +78,7 @@ export default function Auth({ mode, onAuth }) {
             {isRegister && (
               <div className="field">
                 <label htmlFor="auth-name">Full name</label>
-                <input id="auth-name" autoComplete="name" value={fields.name} onChange={set('name')} placeholder="e.g. Ayesha Khan" />
+                <input id="auth-name" autoComplete="name" value={fields.name} onChange={set('name')} placeholder="e.g. Abdul Sami" />
               </div>
             )}
             <div className="field">
