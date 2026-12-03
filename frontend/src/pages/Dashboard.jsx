@@ -69,15 +69,15 @@ export default function Dashboard({ user }) {
       <main className="container">
         <div className="page-head">
           <p className="eyebrow">Your overview</p>
-          <h2>Good to see you, {firstName}.</h2>
-          <p className="lead">A little progress each day adds up to big results.</p>
+          <h2>Keep the recovery going, {firstName}.</h2>
+          <p className="lead">Your sessions, form scores and range of motion — all in one place.</p>
         </div>
         <div className="section" style={{ paddingTop: 20, display: 'grid', gap: 20 }}>
           <div className="motivate">
             <div className="motivate-text">
-              <p className="eyebrow">Keep showing up</p>
-              <h3>Consistency speeds your recovery.</h3>
-              <p>Choose a few movements, focus on form, and make today count.</p>
+              <p className="eyebrow">One day at a time</p>
+              <h3>Slow, correct reps heal better than fast ones.</h3>
+              <p>Pick an exercise, keep the form clean, and stop if the pain turns sharp.</p>
             </div>
             <div className="motivate-badge" aria-hidden="true">
               <svg width="52" height="52" viewBox="0 0 64 64">
@@ -105,15 +105,15 @@ export default function Dashboard({ user }) {
     <main className="container">
       <div className="page-head">
         <p className="eyebrow">Your overview</p>
-        <h2>Good to see you, {firstName}.</h2>
-        <p className="lead">A little progress each day adds up to big results.</p>
+        <h2>Keep the recovery going, {firstName}.</h2>
+        <p className="lead">Your sessions, form scores and range of motion — all in one place.</p>
       </div>
       <div className="section" style={{ paddingTop: 20, display: 'grid', gap: 20 }}>
         <div className="motivate">
           <div className="motivate-text">
-            <p className="eyebrow">Keep showing up</p>
-            <h3>Consistency speeds your recovery.</h3>
-            <p>Choose a few movements, focus on form, and make today count.</p>
+            <p className="eyebrow">One day at a time</p>
+            <h3>Slow, correct reps heal better than fast ones.</h3>
+            <p>Pick an exercise, keep the form clean, and stop if the pain turns sharp.</p>
           </div>
           <div className="motivate-badge" aria-hidden="true">
             <svg width="52" height="52" viewBox="0 0 64 64">

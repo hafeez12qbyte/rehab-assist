@@ -47,27 +47,27 @@ export default function Auth({ mode, onAuth }) {
           <span className="auth-word">RehabAssist</span>
         </div>
         <div className="auth-brand-mid">
-          <p className="auth-eyebrow">Your personal rehab space</p>
+          <p className="auth-eyebrow">Camera-guided physiotherapy</p>
           <h1 className="auth-headline">
-            Small steps.<br />
-            <span>Stronger recovery.</span>
+            Recover at home.<br />
+            <span>We watch your form.</span>
           </h1>
           <p className="auth-sub">
             Camera-guided exercises that check your form, count your reps and
             track your recovery — on any device, no wearables needed.
           </p>
         </div>
-        <p className="auth-brand-foot">Recover with purpose</p>
+        <p className="auth-brand-foot">Vision Based – Rehabilitation Assistance</p>
       </section>
 
       <section className="auth-form-side">
         <div className="auth-form-inner">
-          <p className="eyebrow">Welcome to RehabAssist</p>
-          <h2>{isRegister ? 'Create your account' : 'Welcome back'}</h2>
+          <p className="eyebrow">RehabAssist account</p>
+          <h2>{isRegister ? 'Create your account' : 'Log in to your account'}</h2>
           <p className="muted">
             {isRegister
               ? 'Your sessions and progress are saved under your account.'
-              : 'Log in to continue to your sessions and progress.'}
+              : 'Pick up your exercises right where you left them.'}
           </p>
           <p className="form-note">
             Accounts are stored securely on the server — log in from any device with the

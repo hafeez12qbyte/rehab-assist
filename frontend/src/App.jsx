@@ -120,9 +120,9 @@ export default function App() {
           <div className="app-main">
             <div className="container app-crumbrow">
               <p className="crumb">
-                Workspace <span className="crumb-sep">/</span> <strong>{CRUMB_LABELS[pathname]}</strong>
+                RehabAssist <span className="crumb-sep">/</span> <strong>{CRUMB_LABELS[pathname]}</strong>
               </p>
-              <p className="crumb-note"><span className="crumb-dot" aria-hidden="true" /> Your rehab space</p>
+              <p className="crumb-note"><span className="crumb-dot" aria-hidden="true" /> Camera-guided rehab</p>
             </div>
             <ErrorBoundary>{routes}</ErrorBoundary>
           </div>

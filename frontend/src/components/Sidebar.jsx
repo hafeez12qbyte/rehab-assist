@@ -50,8 +50,8 @@ export default function Sidebar({ user, onLogout }) {
           <span>RehabAssist</span>
         </Link>
 
-        <p className="sb-label">Workspace</p>
-        <nav className="sb-nav" aria-label="Workspace">
+        <p className="sb-label">Menu</p>
+        <nav className="sb-nav" aria-label="Main menu">
           {LINKS.map((l) => (
             <NavLink key={l.to} to={l.to} onClick={close}>
               <span className="sb-icon" aria-hidden="true">{l.icon}</span>
@@ -65,7 +65,7 @@ export default function Sidebar({ user, onLogout }) {
             <span className="sb-avatar" aria-hidden="true">{user.name.charAt(0).toUpperCase()}</span>
             <span className="sb-who">
               <span className="sb-name" title={user.email}>{user.name}</span>
-              <span className="sb-role">Member</span>
+              <span className="sb-role">Patient</span>
             </span>
           </div>
           <button type="button" className="sb-logout" onClick={handleLogout}>
