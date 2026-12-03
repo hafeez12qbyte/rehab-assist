@@ -66,15 +66,36 @@ export default function Dashboard({ user }) {
 
   if (sessions.length === 0) {
     return (
-      <main className="container section">
-        <div className="card empty-state">
-          <p className="eyebrow">Progress dashboard</p>
-          <h3>No sessions yet, {firstName}</h3>
-          <p>
-            Complete your first live session and your progress — sessions, repetitions, form score
-            and improvement — will appear here.
-          </p>
-          <Link to="/session" className="btn">Start your first session</Link>
+      <main className="container">
+        <div className="page-head">
+          <p className="eyebrow">Your overview</p>
+          <h2>Good to see you, {firstName}.</h2>
+          <p className="lead">A little progress each day adds up to big results.</p>
+        </div>
+        <div className="section" style={{ paddingTop: 20, display: 'grid', gap: 20 }}>
+          <div className="motivate">
+            <div className="motivate-text">
+              <p className="eyebrow">Keep showing up</p>
+              <h3>Consistency speeds your recovery.</h3>
+              <p>Choose a few movements, focus on form, and make today count.</p>
+            </div>
+            <div className="motivate-badge" aria-hidden="true">
+              <svg width="52" height="52" viewBox="0 0 64 64">
+                <polyline
+                  points="6,34 22,34 27,20 35,46 40,34 58,34"
+                  fill="none" stroke="#a3e635" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+          </div>
+          <div className="card empty-state">
+            <h3>No sessions yet, {firstName}</h3>
+            <p>
+              Complete your first live session and your progress — sessions, repetitions, form score
+              and improvement — will appear here.
+            </p>
+            <Link to="/session" className="btn">Start your first session</Link>
+          </div>
         </div>
       </main>
     )
