@@ -83,7 +83,7 @@ export default function Dashboard({ user }) {
               <svg width="52" height="52" viewBox="0 0 64 64">
                 <polyline
                   points="6,34 22,34 27,20 35,46 40,34 58,34"
-                  fill="none" stroke="#a3e635" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"
+                  fill="none" stroke="#fbbf24" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"
                 />
               </svg>
             </div>
@@ -119,7 +119,7 @@ export default function Dashboard({ user }) {
             <svg width="52" height="52" viewBox="0 0 64 64">
               <polyline
                 points="6,34 22,34 27,20 35,46 40,34 58,34"
-                fill="none" stroke="#a3e635" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"
+                fill="none" stroke="#fbbf24" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"
               />
             </svg>
           </div>
