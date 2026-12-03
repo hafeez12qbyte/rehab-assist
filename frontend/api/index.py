@@ -1,31 +1,7 @@
-"""RehabAssist API — Vercel serverless variant (FastAPI + SQLAlchemy).
-
-This module is the Vercel Python entrypoint: Vercel serves everything under
-/api/* from the `app` object defined here, with the /api prefix stripped, so
-the routes below are written WITHOUT the prefix and are publicly reachable
-as:
-
-  GET    /api/health            service status + which database is in use
-  POST   /api/auth/register     201, duplicate email -> 409
-  POST   /api/auth/login        bearer token, wrong password -> 401
-  POST   /api/sessions          201 (auth), invalid rep counts -> 422
-  GET    /api/sessions          caller's sessions, newest first (auth)
-  GET    /api/sessions/summary  aggregate stats (auth)
-  DELETE /api/sessions/{id}     204 (auth, own sessions only)
-
-It is a self-contained twin of backend/app/main.py (which remains the
-Docker/local variant) with the same endpoints, schemas and semantics.
-
-DATABASE_URL selects the database. On Vercel it must point at PostgreSQL
-(the parent project sets it in the Vercel dashboard). If DATABASE_URL is
-unset, the function falls back to a SQLite file under /tmp — the only
-writable path in a serverless function — so it never crashes on import.
-That fallback is per-instance and ephemeral (accounts vanish when the
-instance is recycled); it exists only so the deployment stays alive and
-honest (see /api/health) until the real database is configured.
-
-Passwords are hashed with PBKDF2-HMAC-SHA256 and auth tokens are
-HMAC-signed — both from the Python standard library.
+"""Vercel API entry point. It exposes the `app` object for /api/*.
+Routes are mounted with and without /api, as both forms showed up in tests.
+DATABASE_URL picks Postgres; if it is missing, a temp SQLite file is used.
+Passwords use PBKDF2 and the login tokens are HMAC-signed.
 """
 
 from __future__ import annotations
@@ -46,30 +22,26 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import Float, ForeignKey, Integer, String, create_engine, inspect, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
-# ---------------------------------------------------------------------------
-# Configuration & database
-# ---------------------------------------------------------------------------
+# --- Database setup ---
 _raw_url = os.environ.get("DATABASE_URL", "").strip()
 if _raw_url.startswith("postgres://"):
-    # SQLAlchemy 2.x dropped the bare postgres:// scheme.
+    # sqlalchemy does not accept the old postgres:// name.
     _raw_url = "postgresql://" + _raw_url[len("postgres://"):]
 if _raw_url.startswith("postgresql://"):
-    # Pin the installed driver explicitly: SQLAlchemy 2.x would otherwise
-    # default to psycopg (v3), which is not in requirements.txt — that
-    # mismatch crashed the first Vercel deployment at import time.
+    # sqlalchemy defaults to psycopg v3 here, which we don't install.
+    # Pin psycopg2 or the function crashes while importing on Vercel.
     _raw_url = "postgresql+psycopg2://" + _raw_url[len("postgresql://"):]
 
 if _raw_url:
     DATABASE_URL = _raw_url
     DB_KIND = "postgres" if _raw_url.startswith("postgresql") else "sqlite"
 else:
-    # Serverless fallback: /tmp is writable but ephemeral and per-instance.
+    # /tmp is writable on Vercel, but anything there is temporary.
     DATABASE_URL = "sqlite:////tmp/rehabassist.db"
     DB_KIND = "sqlite-fallback"
 
-# Production sets TOKEN_SECRET in the environment. Without it, use an
-# ephemeral per-instance secret so the public dev default can never be
-# used to forge tokens (e.g. on preview deployments).
+# Set TOKEN_SECRET in Vercel. The random fallback avoids a known default
+# secret; without the env var, logins will not survive new instances.
 TOKEN_SECRET = os.environ.get("TOKEN_SECRET") or secrets.token_hex(32)
 TOKEN_TTL_SECONDS = 7 * 24 * 3600
 
@@ -103,8 +75,7 @@ class ExerciseSession(Base):
     total_reps: Mapped[int] = mapped_column(Integer, nullable=False)
     correct_reps: Mapped[int] = mapped_column(Integer, nullable=False)
     incorrect_reps: Mapped[int] = mapped_column(Integer, nullable=False)
-    # Added after launch: range-of-motion extremes and the patient's pain
-    # self-rating. Nullable — sessions saved before they existed read null.
+    # Added later for range of motion and the pain score. Old rows have nulls.
     min_angle: Mapped[float | None] = mapped_column(Float, nullable=True)
     max_angle: Mapped[float | None] = mapped_column(Float, nullable=True)
     pain_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -113,9 +84,8 @@ class ExerciseSession(Base):
 _tables_ready = False
 
 
-# Columns added after the production table was first created. create_all
-# never alters an existing table, so ensure_tables() adds any of these that
-# are missing — an idempotent, boot-safe mini-migration.
+# These columns came after the first database was already made.
+# create_all will not change an old table, so add anything missing here.
 _ADDED_COLUMNS = {
     "min_angle": Float,
     "max_angle": Float,
@@ -134,9 +104,7 @@ def _migrate_session_columns() -> None:
 
 
 def ensure_tables() -> None:
-    """Create tables if missing. Best-effort at import (a cold function must
-    still boot and answer /health even if the database is briefly
-    unreachable); retried lazily on the first real request."""
+    """Create the tables if needed. If the DB is down, /health should still answer."""
     global _tables_ready
     if _tables_ready:
         return
@@ -144,7 +112,7 @@ def ensure_tables() -> None:
         Base.metadata.create_all(bind=engine)
         _migrate_session_columns()
         _tables_ready = True
-    except Exception:  # noqa: BLE001 - health must survive a DB outage
+    except Exception:  # noqa: BLE001 - /health should still answer if this fails
         pass
 
 
@@ -162,9 +130,7 @@ def get_db():
 
 DbDep = Annotated[Session, Depends(get_db)]
 
-# ---------------------------------------------------------------------------
-# Password hashing (PBKDF2-HMAC-SHA256, stdlib) and HMAC bearer tokens
-# ---------------------------------------------------------------------------
+# --- Passwords and login tokens ---
 _PBKDF2_ROUNDS = 260_000
 
 
@@ -185,13 +151,12 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
-# Dummy hash so a login attempt for a non-existent email costs the same
-# PBKDF2 work as a real one — response time must not reveal whether the
-# email exists.
+# Fake hash for unknown emails, so login timing does not give away
+# whether an account exists.
 _DUMMY_HASH = hash_password(secrets.token_hex(16))
 
-# Best-effort failed-login throttle: in-memory only (per-instance on
-# serverless), keyed by normalised email -> recent failure timestamps.
+# Rough login throttle. It is only in memory, so on Vercel it is per
+# instance, but it still slows down repeated password guessing.
 _LOGIN_FAILURES: dict[str, list[float]] = {}
 _LOGIN_WINDOW_SECONDS = 600
 _LOGIN_MAX_FAILURES = 10
@@ -254,9 +219,7 @@ def get_current_user(
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
-# ---------------------------------------------------------------------------
-# Schemas (Pydantic v2)
-# ---------------------------------------------------------------------------
+# --- Request and response shapes ---
 class RegisterIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     email: str = Field(max_length=254)
@@ -362,9 +325,7 @@ def session_out(row: ExerciseSession) -> SessionOut:
     )
 
 
-# ---------------------------------------------------------------------------
-# Application & routes (public paths gain the /api prefix on Vercel)
-# ---------------------------------------------------------------------------
+# --- App and routes ---
 app = FastAPI(title="RehabAssist API", version="2.0.0", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(
     CORSMiddleware,
@@ -379,7 +340,7 @@ router = APIRouter()
 
 @router.get("/health")
 def health() -> dict[str, str]:
-    # Reports WHICH storage is in use, never the URL or any credential.
+    # Say which DB we ended up on. Do not print the connection string.
     return {"status": "ok", "db": DB_KIND}
 
 
@@ -404,7 +365,7 @@ def login(payload: LoginIn, db: DbDep) -> AuthOut:
         )
     user = db.scalar(select(User).where(User.email == payload.email))
     if user is None:
-        # Equalise timing with the wrong-password path (see _DUMMY_HASH).
+        # Same 401 path as a wrong password.
         verify_password(payload.password, _DUMMY_HASH)
         _record_login_failure(payload.email)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
@@ -469,7 +430,7 @@ def delete_session(session_id: int, db: DbDep, user: CurrentUser) -> Response:
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
-# Serve the same routes with and without the /api prefix: depending on the
-# rewrite path taken, the function may receive either form.
+# Vercel has sent us both /health and /api/health at different points.
+# Keep both mounted; don't remove one without testing the live site.
 app.include_router(router)
 app.include_router(router, prefix="/api")

@@ -1,6 +1,5 @@
-/* RehabAssist v2 — design system
-   Deep teal/emerald on white + slate. Serif display headings over a clean
-   sans body, generous spacing, soft shadows, 14px radii. */
+/* RehabAssist styles.
+   Teal and white, serif headings, plain cards. Most pages share these classes. */
 
 :root {
   --brand: #0f766e;

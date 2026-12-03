@@ -1,7 +1,6 @@
 import { Component } from 'react'
 
-// App-level error boundary (react-expert guidance: never ship without one).
-// A rendering crash shows a recoverable message instead of a blank page.
+// Last-resort error screen. Without this, a render error leaves a blank page.
 export default class ErrorBoundary extends Component {
   constructor(props) {
     super(props)
@@ -13,7 +12,7 @@ export default class ErrorBoundary extends Component {
   }
 
   componentDidCatch(error) {
-    // Kept in the console for the demo; a production build would report this.
+    // Leave it in the console so we can see what broke during the demo.
     console.error('RehabAssist render error:', error)
   }
 

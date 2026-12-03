@@ -1,18 +1,7 @@
-"""RehabAssist v2 API — FastAPI + SQLAlchemy.
-
-Endpoints
-  GET    /health            service status
-  POST   /auth/register     201, duplicate email -> 409
-  POST   /auth/login        bearer token, wrong password -> 401
-  POST   /sessions          201 (auth), invalid rep counts -> 422
-  GET    /sessions          caller's sessions, newest first (auth)
-  GET    /sessions/summary  aggregate stats (auth)
-  DELETE /sessions/{id}     204 (auth, own sessions only)
-
-DATABASE_URL selects the database (SQLite file by default, PostgreSQL in
-production). Passwords are hashed with PBKDF2-HMAC-SHA256 and auth tokens
-are HMAC-signed — both from the Python standard library, so the service has
-no auth dependency beyond FastAPI/SQLAlchemy themselves.
+"""Local/Docker API for RehabAssist.
+Run with: uvicorn app.main:app --port 8000
+It uses SQLite unless DATABASE_URL points somewhere else.
+The endpoints are the same ones the Vercel copy serves.
 """
 
 from __future__ import annotations
@@ -33,15 +22,12 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import Float, ForeignKey, Integer, String, create_engine, inspect, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
-# ---------------------------------------------------------------------------
-# Configuration & database
-# ---------------------------------------------------------------------------
+# --- Settings and database ---
 DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///./rehabassist.db")
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
 if DATABASE_URL.startswith("postgresql://"):
-    # Pin psycopg2 explicitly (installed); SQLAlchemy 2.x otherwise defaults
-    # to psycopg v3, which is not in requirements.txt.
+    # Force psycopg2; the default psycopg v3 package is not a dependency here.
     DATABASE_URL = "postgresql+psycopg2://" + DATABASE_URL[len("postgresql://"):]
 TOKEN_SECRET = os.environ.get("TOKEN_SECRET", "dev-only-change-me-in-production")
 TOKEN_TTL_SECONDS = 7 * 24 * 3600
@@ -76,16 +62,14 @@ class ExerciseSession(Base):
     total_reps: Mapped[int] = mapped_column(Integer, nullable=False)
     correct_reps: Mapped[int] = mapped_column(Integer, nullable=False)
     incorrect_reps: Mapped[int] = mapped_column(Integer, nullable=False)
-    # Added after launch: range-of-motion extremes and the patient's pain
-    # self-rating. Nullable — sessions saved before they existed read null.
+    # Newer fields. They stay nullable for sessions saved before this change.
     min_angle: Mapped[float | None] = mapped_column(Float, nullable=True)
     max_angle: Mapped[float | None] = mapped_column(Float, nullable=True)
     pain_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
-# Columns added after the table was first created. create_all never alters
-# an existing table, so any of these that are missing are added here — an
-# idempotent, boot-safe mini-migration.
+# The first version of the table did not have these columns.
+# Patch old databases instead of asking anyone to delete them.
 _ADDED_COLUMNS = {
     "min_angle": Float,
     "max_angle": Float,
@@ -106,7 +90,7 @@ def _migrate_session_columns() -> None:
 Base.metadata.create_all(bind=engine)
 try:
     _migrate_session_columns()
-except Exception:  # noqa: BLE001 - boot must survive a database hiccup
+except Exception:  # noqa: BLE001 - don't stop the API from starting
     pass
 
 
@@ -120,9 +104,7 @@ def get_db():
 
 DbDep = Annotated[Session, Depends(get_db)]
 
-# ---------------------------------------------------------------------------
-# Password hashing (PBKDF2-HMAC-SHA256, stdlib) and HMAC bearer tokens
-# ---------------------------------------------------------------------------
+# --- Passwords and tokens ---
 _PBKDF2_ROUNDS = 260_000
 
 
@@ -143,13 +125,10 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
-# Dummy hash so a login attempt for a non-existent email costs the same
-# PBKDF2 work as a real one — response time must not reveal whether the
-# email exists.
+# Hash for made-up logins; unknown-email attempts should do the same work.
 _DUMMY_HASH = hash_password(secrets.token_hex(16))
 
-# Best-effort failed-login throttle: in-memory only (per-instance on
-# serverless), keyed by normalised email -> recent failure timestamps.
+# Simple in-memory brake on password guessing. It resets when the process does.
 _LOGIN_FAILURES: dict[str, list[float]] = {}
 _LOGIN_WINDOW_SECONDS = 600
 _LOGIN_MAX_FAILURES = 10
@@ -212,9 +191,7 @@ def get_current_user(
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
-# ---------------------------------------------------------------------------
-# Schemas (Pydantic v2)
-# ---------------------------------------------------------------------------
+# --- Data sent to and from the API ---
 class RegisterIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     email: str = Field(max_length=254)
@@ -320,9 +297,7 @@ def session_out(row: ExerciseSession) -> SessionOut:
     )
 
 
-# ---------------------------------------------------------------------------
-# Application & routes
-# ---------------------------------------------------------------------------
+# --- Routes ---
 app = FastAPI(title="RehabAssist API", version="2.0.0")
 app.add_middleware(
     CORSMiddleware,
@@ -358,7 +333,7 @@ def login(payload: LoginIn, db: DbDep) -> AuthOut:
         )
     user = db.scalar(select(User).where(User.email == payload.email))
     if user is None:
-        # Equalise timing with the wrong-password path (see _DUMMY_HASH).
+        # Same error and roughly the same work as a bad password.
         verify_password(payload.password, _DUMMY_HASH)
         _record_login_failure(payload.email)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")

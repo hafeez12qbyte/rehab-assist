@@ -1,26 +1,12 @@
-// RehabAssist v2 — persistence layer (API-backed, localStorage fallback).
-//
-// Primary mode: accounts and sessions live on the server, via the FastAPI
-// app in frontend/api/ (served same-origin under /api/* on Vercel), so a
-// login created on one device works on every device. The bearer token and
-// a cached copy of the signed-in user are kept in localStorage so the app
-// can render instantly and survive reloads.
-//
-// Fallback mode: if the API cannot be reached (network error, 404 — e.g.
-// `npm run dev`, where no API exists — or a 5xx), every operation falls
-// back to the original localStorage behaviour, so the app never hard-breaks
-// in a demo. Meaningful API answers are NOT masked by the fallback: a 409
-// (duplicate email), 401 (bad credentials) or 422 (invalid data) from the
-// server is surfaced to the user as-is. Session reads/writes additionally
-// keep a local cache, which is what the fallback serves.
-//
-// All exports are async except getCurrentUser/logoutUser/summarise, which
-// read only local state. Record shapes match what the pages have always
-// used (camelCase); the API's snake_case is mapped at this module's edge.
+// Data layer for the pages.
+// Normal path: call the FastAPI server and keep the token in localStorage.
+// If the server cannot be reached, use localStorage so the demo still runs.
+// Real server errors (409, 401, 422) are not hidden by that fallback.
+// API records are snake_case; pages use camelCase, so conversion happens here.
 
 const USERS_KEY = 'rehabassist.v2.users'
-const CURRENT_KEY = 'rehabassist.v2.currentUserId' // legacy: local-mode user id
-const SESSION_KEY = 'rehabassist.v2.session' // { token, user } in API mode
+const CURRENT_KEY = 'rehabassist.v2.currentUserId' // older local accounts stored just an id here
+const SESSION_KEY = 'rehabassist.v2.session' // login token and user when the API is used
 const sessionsKey = (userId) => `rehabassist.v2.sessions.${userId}`
 const API_TIMEOUT_MS = 8000
 
@@ -37,16 +23,10 @@ function writeJson(key, value) {
   localStorage.setItem(key, JSON.stringify(value))
 }
 
-// ---------------------------------------------------------------------------
-// API transport
-// ---------------------------------------------------------------------------
-// Returns one of:
-//   { kind: 'ok', data }        — 2xx with a JSON body (or 204: data = null)
-//   { kind: 'http', status }    — server answered with an error status
-//   { kind: 'down' }            — network failure, timeout, 404, 5xx, or a
-//                                 non-JSON answer (the SPA shell in dev):
-//                                 the API is effectively unavailable and the
-//                                 caller should use the local fallback.
+// Talking to the API
+// apiFetch sorts responses into three buckets:
+// ok = usable JSON, http = the server said no, down = the API is not really there.
+// 'down' is what triggers the local fallback.
 async function apiFetch(path, { method = 'GET', body, token } = {}) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS)
@@ -91,7 +71,7 @@ function publicUser(user) {
   return { id: user.id, name: user.name, email: user.email, createdAt: user.createdAt }
 }
 
-// Field mapping between the API (snake_case) and the app (camelCase).
+// The API uses snake_case. The rest of the app does not.
 function fromApiSession(s) {
   return {
     id: s.id,
@@ -123,12 +103,10 @@ function toApiSession(s) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Local fallback (the original standalone behaviour)
-// ---------------------------------------------------------------------------
-// Demo-only password obfuscation (a salted FNV-1a hash). This is NOT secure
-// credential storage — it exists so the fallback never keeps plain-text
-// passwords in localStorage. Server accounts use PBKDF2-HMAC-SHA256.
+// Local-only fallback
+// This little hash is only for the local fallback. It is not real password
+// security; it just avoids saving plain text in the browser. Server
+// accounts use PBKDF2 instead.
 function demoHash(password, salt) {
   let h1 = 0x811c9dc5
   let h2 = 0x01000193
@@ -193,9 +171,7 @@ function localDeleteSession(userId, sessionId) {
   writeJson(sessionsKey(userId), sessions)
 }
 
-// ---------------------------------------------------------------------------
-// Accounts (API first, local fallback)
-// ---------------------------------------------------------------------------
+// Accounts
 export async function registerUser({ name, email, password }) {
   const api = await apiFetch('/api/auth/register', {
     method: 'POST',
@@ -248,17 +224,14 @@ export function logoutUser() {
 export function getCurrentUser() {
   const session = getSession()
   if (session) return session.user
-  // Legacy/local mode: CURRENT_KEY holds the local user's id.
+  // Older local accounts only have an id saved here.
   const id = readJson(CURRENT_KEY, null) ?? localStorage.getItem(CURRENT_KEY)
   if (!id) return null
   const user = readJson(USERS_KEY, []).find((u) => u.id === id)
   return user ? publicUser(user) : null
 }
 
-// ---------------------------------------------------------------------------
-// Sessions (API first when signed in with a token, local cache as fallback;
-// every API read/write also refreshes the local cache)
-// ---------------------------------------------------------------------------
+// Sessions. Read from the API when we can; the local copy is the backup.
 export async function listSessions(userId) {
   const session = getSession()
   if (session) {
@@ -269,7 +242,7 @@ export async function listSessions(userId) {
       writeJson(sessionsKey(userId), mapped)
       return mapped
     }
-    // API down (or token rejected): serve the last cached copy.
+    // If the API is down, use the last copy saved locally.
   }
   return localListSessions(userId)
 }
@@ -289,7 +262,7 @@ export async function addSession(userId, session) {
       writeJson(sessionsKey(userId), cached)
       return record
     }
-    // Fall through: keep the session locally rather than losing it.
+    // If the server save fails, keep it locally instead of losing the session.
   }
   return localAddSession(userId, session)
 }
@@ -297,16 +270,13 @@ export async function addSession(userId, session) {
 export async function deleteSession(userId, sessionId) {
   const session = getSession()
   if (session && typeof sessionId === 'number') {
-    // Best-effort server delete; the local cache is updated either way, and
-    // a 404 from the server (already gone) is treated as success upstream.
+    // Delete locally even if the server call fails. If it was already gone, fine.
     await apiFetch(`/api/sessions/${sessionId}`, { method: 'DELETE', token: session.token })
   }
   localDeleteSession(userId, sessionId)
 }
 
-/** Aggregate stats used by the dashboard. Pure function of the session list
- *  (the list itself comes from GET /api/sessions when the API is up; the
- *  server also exposes the same totals at GET /api/sessions/summary). */
+/** Totals for the dashboard, worked out from the session list we already have. */
 export function summarise(sessions) {
   const totalSessions = sessions.length
   const totalReps = sessions.reduce((s, x) => s + x.totalReps, 0)

@@ -1,14 +1,8 @@
-// RehabAssist v2 — exercise definitions, joint-angle maths, form evaluation
-// and the rep-counting state machine.
-//
-// This module is deliberately pure (no React, no DOM, no storage) so the whole
-// movement logic can be verified in Node with synthetic data — see
-// scripts/check-logic.mjs. UI components import from here and add no maths
-// of their own.
+// Exercise rules and the maths behind the live session.
+// This file has no React or browser code, so check-logic.mjs can run it in Node.
+// If a movement feels wrong in the UI, the numbers usually need fixing here.
 
-// ---------------------------------------------------------------------------
-// MediaPipe Pose landmark indices (33-point model)
-// ---------------------------------------------------------------------------
+// MediaPipe landmark numbers
 export const LM = Object.freeze({
   LEFT_SHOULDER: 11, RIGHT_SHOULDER: 12,
   LEFT_ELBOW: 13, RIGHT_ELBOW: 14,
@@ -29,11 +23,9 @@ const TRIPLES = {
   hipRight: [LM.RIGHT_SHOULDER, LM.RIGHT_HIP, LM.RIGHT_KNEE],
 }
 
-// ---------------------------------------------------------------------------
-// Angle maths
-// ---------------------------------------------------------------------------
+// Angles
 
-/** Angle in degrees (0–180) at vertex `b` of the points a–b–c. Points: {x, y}. */
+/** Angle at b, in degrees. Points are just {x, y}. */
 export function calculateAngle(a, b, c) {
   if (!a || !b || !c) return null
   const radians =
@@ -52,7 +44,7 @@ function meanVisibility(landmarks, triple) {
   return triple.reduce((sum, i) => sum + (landmarks[i]?.visibility ?? 0), 0) / triple.length
 }
 
-/** Angle from whichever body side the camera sees more clearly. */
+/** Use the side with better landmark visibility. */
 function bestSideAngle(landmarks, leftTriple, rightTriple) {
   const triple =
     meanVisibility(landmarks, leftTriple) >= meanVisibility(landmarks, rightTriple)
@@ -61,7 +53,7 @@ function bestSideAngle(landmarks, leftTriple, rightTriple) {
   return angleOfTriple(landmarks, triple)
 }
 
-/** Mean of both sides — for bilateral movements (squats) one bad side shows. */
+/** Average both sides; a squat looks wrong if only one knee is used. */
 function bothSidesAngle(landmarks, leftTriple, rightTriple) {
   const l = angleOfTriple(landmarks, leftTriple)
   const r = angleOfTriple(landmarks, rightTriple)
@@ -70,19 +62,10 @@ function bothSidesAngle(landmarks, leftTriple, rightTriple) {
   return Math.round((l + r) / 2)
 }
 
-// ---------------------------------------------------------------------------
-// Exercise catalogue
-//
-// Rep-counter semantics (shared by every exercise):
-//   direction 'down' — the primary angle DECREASES during the effort phase
-//                      (squat, curl, leg raise)
-//   direction 'up'   — the primary angle INCREASES during the effort phase
-//                      (arm raise, knee extension)
-//   midThreshold     — crossing it in the effort direction starts an attempt
-//   returnThreshold  — coming back past it completes and scores the attempt
-//   correctExtreme   — the attempt scores CORRECT when its extreme angle
-//                      passes this value in the effort direction
-// ---------------------------------------------------------------------------
+// How the rep counter reads each exercise:
+// 'down' means the main angle gets smaller during the hard part; 'up' is the reverse.
+// Crossing midThreshold starts a rep. Coming back past returnThreshold finishes it.
+// A rep is correct only if its furthest angle passes correctExtreme.
 export const EXERCISES = [
   {
     id: 'squat',
@@ -220,10 +203,7 @@ export function getExercise(id) {
   return EXERCISES.find((e) => e.id === id) ?? EXERCISES[0]
 }
 
-// ---------------------------------------------------------------------------
-// Live form evaluation — one frame in, one verdict out.
-// 'correct' renders green in the UI, 'incorrect' renders red.
-// ---------------------------------------------------------------------------
+// One frame in, one form result out. The page turns it into colours and text.
 export function evaluateForm(exercise, angle) {
   if (angle === null || angle === undefined) {
     return { status: 'neutral', message: 'Position yourself so your whole body is visible to the camera.' }
@@ -239,12 +219,8 @@ export function evaluateForm(exercise, angle) {
   return { status: 'neutral', message: exercise.restText }
 }
 
-// ---------------------------------------------------------------------------
-// Rep-counting state machine.
-// Feed the primary joint angle once per frame. update() returns
-// { correct: boolean } on exactly the frame a repetition completes,
-// and null on every other frame.
-// ---------------------------------------------------------------------------
+// Rep counter. Call update(angle) once per frame.
+// It returns { correct } only on the frame where a rep finishes.
 export class RepCounter {
   constructor(config) {
     this.config = config
@@ -289,12 +265,7 @@ export class RepCounter {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Range-of-motion tracker.
-// Feed the primary joint angle once per frame; the tracker remembers the
-// smallest and largest angles seen, so a finished session can report the
-// joint's range of motion (max − min) alongside its rep counts.
-// ---------------------------------------------------------------------------
+// Remembers the smallest and largest angles seen in a session.
 export function createRomTracker() {
   let min = null
   let max = null
@@ -310,18 +281,16 @@ export function createRomTracker() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Session helpers
-// ---------------------------------------------------------------------------
+// Small helpers for saved sessions
 
-/** Mean visibility (0–1) of the landmarks an exercise depends on. */
+/** How visible the landmarks for this exercise are, from 0 to 1. */
 export function framingScore(landmarks, exercise) {
   if (!landmarks) return 0
   const values = exercise.landmarksUsed.map((i) => landmarks[i]?.visibility ?? 0)
   return values.reduce((sum, v) => sum + v, 0) / values.length
 }
 
-/** Whole-percent accuracy of a saved session record. */
+/** Saved-session accuracy as a whole percentage. */
 export function accuracyOf(session) {
   if (!session || !session.totalReps) return 0
   return Math.round((session.correctReps / session.totalReps) * 100)

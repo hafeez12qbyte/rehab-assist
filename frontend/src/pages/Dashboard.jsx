@@ -34,8 +34,8 @@ export default function Dashboard({ user }) {
     }
   }).filter((row) => row.sessions > 0), [sessions])
 
-  // Range of motion: sessions that recorded joint-angle extremes, grouped
-  // by exercise — chart the exercise with the most such sessions.
+  // For the ROM chart, group sessions by exercise and use the one with
+  // the most angle data. Mixing exercises on one scale would be misleading.
   const romData = useMemo(() => {
     const withRom = sessions.filter((s) => s.minAngle !== null && s.minAngle !== undefined
       && s.maxAngle !== null && s.maxAngle !== undefined)

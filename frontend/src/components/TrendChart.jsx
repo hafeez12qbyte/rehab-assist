@@ -1,8 +1,8 @@
 import { useId } from 'react'
 import { accuracyOf } from '../lib/exercises'
 
-// Accuracy-per-session trend as a dependency-free SVG line chart.
-// Sessions arrive newest-first; the chart draws them oldest → newest.
+// Small SVG line chart for form score over time.
+// Sessions come in newest first, so reverse them before drawing.
 export default function TrendChart({ sessions }) {
   const gradientId = useId()
   const points = [...sessions].reverse().map((s) => accuracyOf(s))

@@ -1,7 +1,7 @@
 import { useId } from 'react'
 
-// Range-of-motion-per-session chart as a dependency-free SVG line chart.
-// Points arrive oldest → newest: { rom, min, max, startedAt } in degrees.
+// SVG chart for range of motion in each session.
+// Points are passed in oldest first: { rom, min, max, startedAt }.
 export default function RomChart({ points, exerciseName }) {
   const gradientId = useId()
   if (points.length < 2) return null

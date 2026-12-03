@@ -9,12 +9,9 @@ const FORM_COLORS = { correct: '#22c55e', incorrect: '#ef4444', neutral: '#e2e8f
 const FRAMING_MIN = 0.5
 const UI_THROTTLE_MS = 120
 
-// MediaPipe's legacy web packages ship UMD builds whose npm named exports
-// break under Vite/Rollup interop — the production bundle threw
-// "Pose is not a constructor". The reliable route (MediaPipe's documented
-// web setup) is to load the same pinned builds as classic scripts from the
-// CDN and use the globals they define: window.Pose, window.Camera,
-// window.drawConnectors, window.drawLandmarks, window.POSE_CONNECTIONS.
+// Do not switch this back to npm imports. The packaged build gave us
+// "Pose is not a constructor" in production, while the CDN scripts work.
+// They load as normal scripts, so the classes are read from window below.
 const MP_POSE_VERSION = '0.5.1675469404'
 const MP_SCRIPTS = [
   `https://cdn.jsdelivr.net/npm/@mediapipe/pose@${MP_POSE_VERSION}/pose.js`,
@@ -86,7 +83,7 @@ export default function LiveSession({ user }) {
   const lastVoiceWarnRef = useRef(0)
   const startedAtRef = useRef(null)
 
-  // Keep the frame-loop refs in sync with the latest render values.
+  // The frame callback needs current values, not values from an old render.
   useEffect(() => { exerciseRef.current = exercise }, [exercise])
   useEffect(() => { pausedRef.current = paused }, [paused])
   useEffect(() => { voiceRef.current = voiceOn }, [voiceOn])
@@ -99,7 +96,7 @@ export default function LiveSession({ user }) {
     window.speechSynthesis.speak(utter)
   }, [])
 
-  // Session clock — ticks only while running and unpaused.
+  // One-second timer for the session clock. Paused sessions do not advance.
   useEffect(() => {
     if (phase !== 'running' || paused) return undefined
     const t = setInterval(() => setElapsedSec((s) => s + 1), 1000)
@@ -178,9 +175,8 @@ export default function LiveSession({ user }) {
     setSaveError('')
     setPhase('starting')
     try {
-      // Probe the camera directly first, so a failure can be named exactly
-      // (permission blocked vs no camera vs camera busy) instead of one
-      // generic message. MediaPipe opens its own stream right after.
+      // Try the camera first. That gives us a useful error name if permission
+      // is blocked or another app has it, instead of a vague MediaPipe failure.
       if (!navigator.mediaDevices?.getUserMedia) {
         throw Object.assign(new Error('getUserMedia is not available in this browser.'), { name: 'UnsupportedError' })
       }
@@ -243,15 +239,14 @@ export default function LiveSession({ user }) {
     setPainRating(null)
   }, [])
 
-  // Full cleanup on unmount — camera, model and speech never leak.
+  // Stop the camera and voice when leaving this page.
   useEffect(() => () => {
     try { cameraRef.current?.stop() } catch { /* noop */ }
     try { poseRef.current?.close() } catch { /* noop */ }
     if ('speechSynthesis' in window) window.speechSynthesis.cancel()
   }, [])
 
-  // Ending a session first asks for a pain self-rating (0–10, skippable);
-  // the actual save happens in saveSession() once the panel is confirmed.
+  // Ask about pain first, then save from saveSession().
   const endAndSave = () => {
     const c = counterRef.current
     if (c.total === 0) {

@@ -1,5 +1,4 @@
-// Node checks for the pure movement logic in src/lib/exercises.js.
-// Run: node scripts/check-logic.mjs  (no dependencies required)
+// Quick Node checks for exercises.js. Run with: npm run check-logic
 import {
   EXERCISES, RepCounter, calculateAngle, createRomTracker, evaluateForm, framingScore, getExercise, LM,
 } from '../src/lib/exercises.js'
@@ -12,14 +11,14 @@ function check(label, actual, expected) {
   else { failed += 1; console.log(`  FAIL  ${label} — expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`) }
 }
 
-// --- calculateAngle ---------------------------------------------------------
+// calculateAngle
 console.log('calculateAngle')
 check('straight line = 180', calculateAngle({ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }), 180)
 check('right angle = 90', calculateAngle({ x: 0, y: 1 }, { x: 0, y: 0 }, { x: 1, y: 0 }), 90)
 check('45 degrees', calculateAngle({ x: 0, y: 1 }, { x: 0, y: 0 }, { x: 1, y: 1 }), 45)
 check('missing point = null', calculateAngle(null, { x: 0, y: 0 }, { x: 1, y: 0 }), null)
 
-// --- RepCounter + evaluateForm, generically for every exercise --------------
+// RepCounter and evaluateForm, for every exercise
 function feed(counter, angles) {
   let completions = []
   for (const a of angles) {
@@ -36,7 +35,7 @@ for (const ex of EXERCISES) {
   const rest = down ? returnThreshold + 15 : returnThreshold - 15
   const goodExtreme = down ? correctExtreme - 15 : correctExtreme + 15
   const shallowExtreme = down ? correctExtreme + 12 : correctExtreme - 12
-  // sanity: the shallow attempt must actually start (cross mid) but not score correct
+  // The shallow try should start a rep, but should not be marked correct.
   const shallowStarts = down ? shallowExtreme <= midThreshold : shallowExtreme >= midThreshold
 
   let c = new RepCounter(ex.counter)
@@ -70,20 +69,20 @@ for (const ex of EXERCISES) {
   check('evaluateForm with no angle = neutral', evaluateForm(ex, null).status, 'neutral')
 }
 
-// --- getAngle from synthetic landmarks --------------------------------------
+// getAngle from made-up landmarks
 console.log('\ngetAngle from synthetic landmarks')
 function landmarksWith(map) {
   const lm = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 0.99 }))
   for (const [idx, pt] of Object.entries(map)) lm[Number(idx)] = { ...pt, visibility: 0.99 }
   return lm
 }
-// Both knees bent at exactly 90°: hip above knee, ankle to the side of knee.
+// Both knees are at 90 degrees in this made-up pose.
 const squatLm = landmarksWith({
   [LM.LEFT_HIP]: { x: 0.4, y: 0.3 }, [LM.LEFT_KNEE]: { x: 0.4, y: 0.55 }, [LM.LEFT_ANKLE]: { x: 0.65, y: 0.55 },
   [LM.RIGHT_HIP]: { x: 0.6, y: 0.3 }, [LM.RIGHT_KNEE]: { x: 0.6, y: 0.55 }, [LM.RIGHT_ANKLE]: { x: 0.85, y: 0.55 },
 })
 check('squat getAngle at 90° knees', getExercise('squat').getAngle(squatLm), 90)
-// Left elbow fully straight (180°): shoulder–elbow–wrist colinear.
+// Straight left arm, so the elbow angle should come back as 180.
 const curlLm = landmarksWith({
   [LM.LEFT_SHOULDER]: { x: 0.3, y: 0.3 }, [LM.LEFT_ELBOW]: { x: 0.3, y: 0.5 }, [LM.LEFT_WRIST]: { x: 0.3, y: 0.7 },
 })
@@ -92,7 +91,7 @@ check('framingScore with visible landmarks = ~0.99', Math.round(framingScore(squ
 check('framingScore with no landmarks = 0', framingScore(null, getExercise('squat')), 0)
 check('getExercise falls back to first exercise', getExercise('nope').id, 'squat')
 
-// --- createRomTracker ---------------------------------------------------------
+// createRomTracker
 console.log('\ncreateRomTracker')
 {
   const t = createRomTracker()

@@ -1,137 +1,87 @@
-# RehabAssist v2 — Vision Based Rehabilitation Assistance
+# RehabAssist
 
-An AI physiotherapy assistant for Lahore Garrison University CS Final Year
-Project (Abdul Sami FA23-BSCS-194 · Faraz Ashir FA23-BSCS-195; Supervisor:
-Sir Haseeb Ur Rehman; Co-Supervisor: Muhammad Nauman).
+RehabAssist is our final year project for the BS Computer Science programme at
+Lahore Garrison University. It is a web app that watches a patient exercise
+through a normal webcam or phone camera and gives simple feedback on their form.
 
-A webcam or phone camera watches the patient exercise. MediaPipe Pose tracks
-33 body landmarks **in the browser** (video never leaves the device), joint
-angles are measured with trigonometry and compared against per-exercise
-form rules, the skeleton overlay turns **green for correct form / red for
-incorrect**, repetitions are counted automatically, voice + text guidance
-corrects the patient live, and every session feeds a progress dashboard.
+Project team: Abdul Sami (FA23-BSCS-194) and Faraz Ashir (FA23-BSCS-195)  
+Supervisor: Sir Haseeb Ur Rehman  
+Co-supervisor: Muhammad Nauman
 
-> RehabAssist is an exercise-form assistant, **not a medical device**, and
-> does not replace a qualified physiotherapist.
+This is a student project, not a medical device. It does not replace a
+physiotherapist.
 
-## Run it
+## What it does
 
-### Frontend (standalone — no backend needed)
+- Uses MediaPipe Pose in the browser to track body landmarks. The video is
+  processed on the device and is not uploaded.
+- Checks five exercises using joint angles: squat, bicep curl, shoulder
+  abduction, seated knee extension, and standing leg raise.
+- Shows the skeleton in green or red, counts reps, and gives text and voice
+  feedback during a session.
+- Lets users register, log in, save sessions, and see their history and
+  progress.
+- Saves the joint range reached in a session and asks for a pain rating from
+  0 to 10 at the end.
+
+## Tech used
+
+- Frontend: React and Vite
+- Pose tracking: MediaPipe Pose and HTML canvas
+- Backend: FastAPI and SQLAlchemy
+- Database: SQLite for local work, PostgreSQL for the deployed site
+- Deployment: Vercel, with Docker files also included for local use
+
+## Run the frontend
+
 ```bash
 cd frontend
 npm install
-npm run dev        # http://localhost:5173
+npm run dev
 ```
-Production build: `npm run build`; preview it with `npm run preview`.
-Standalone (dev/preview), accounts and sessions fall back to the browser's
-localStorage — see "Serverless API on Vercel" below for how the live site
-stores them on the server instead.
 
-### Serverless API on Vercel (how the live site stores accounts)
+Open `http://localhost:5173`.
 
-The live site serves its API from the **same Vercel project and origin** —
-no separate host, no CORS. `frontend/api/index.py` is a self-contained
-FastAPI app (a twin of `backend/app/main.py`, same endpoints and semantics)
-that Vercel's Python runtime serves under `/api/*`:
+Useful commands:
 
-| Public path | Route in `api/index.py` |
-|---|---|
-| `GET /api/health` | `GET /health` → `{"status":"ok","db":…}` (never prints the URL) |
-| `POST /api/auth/register` | 201 · duplicate email 409 |
-| `POST /api/auth/login` | bearer token · bad credentials 401 |
-| `POST /api/sessions` | 201 · rep counts that don't reconcile 422 |
-| `GET /api/sessions` · `GET /api/sessions/summary` · `DELETE /api/sessions/{id}` | auth required (401 without a token) |
+```bash
+npm run check-logic   # tests for the angle and rep-counting code
+npm run build         # production build
+```
 
-**Database:** set `DATABASE_URL` in the Vercel project settings to a
-PostgreSQL connection string (a `postgres://` prefix is rewritten to
-`postgresql://` automatically; `frontend/requirements.txt` carries
-`psycopg2-binary`). Tables are created on startup. Set `TOKEN_SECRET` to a
-private value too. If `DATABASE_URL` is **unset**, the function falls back
-to a SQLite file under `/tmp` so it never crashes — `/api/health` then
-reports `"db":"sqlite-fallback"`. That fallback is per-instance and
-ephemeral (accounts disappear when the instance is recycled), so it is a
-safety net, not a database.
+If the API is not running, the frontend uses localStorage. This is mainly for
+working on the pages without setting up the backend first.
 
-**Frontend behaviour** (`src/lib/store.js`): register/login and session
-create/list/delete call the API first, with the token kept in localStorage.
-If the API is unreachable (network error, 404, 5xx — e.g. local dev, which
-has no API), the app falls back to the original localStorage behaviour, so
-a demo never hard-breaks. Meaningful server answers (409/401/422) are shown
-to the user, not masked by the fallback. Session reads also refresh a local
-cache, which is what the fallback serves.
+## Run the backend
 
-`frontend/vercel.json` rewrites every route **except** `/api/*` to
-`/index.html` (source `/((?!api/).*)`), so deep links load the SPA while API
-calls reach the function untouched.
-
-### Backend API (Docker/local variant)
 ```bash
 cd backend
-python3 -m venv .venv && source .venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --port 8000     # interactive docs at /docs
-```
-SQLite is used by default. For PostgreSQL set
-`DATABASE_URL=postgresql+psycopg2://user:pass@host:5432/rehabassist`
-(and `TOKEN_SECRET` to a private value).
-
-### Everything with Docker
-```bash
-docker compose up --build   # web http://localhost:8080 · api :8000 · PostgreSQL :5432
+uvicorn app.main:app --port 8000
 ```
 
-## Frontend ↔ backend data model
+The API uses a local SQLite file by default. To use PostgreSQL, set
+`DATABASE_URL`. Set `TOKEN_SECRET` as well when the backend is shared with
+anyone else.
 
-The frontend's `src/lib/store.js` calls this API (paths gain the `/api`
-prefix on Vercel) and maps its snake_case records to the camelCase shapes
-the pages use.
+There is also a copy of the API in `frontend/api/index.py`. Vercel runs that
+copy for the live website. For the live database, `DATABASE_URL` and
+`TOKEN_SECRET` are set in the Vercel project settings. If `DATABASE_URL` is
+missing there, the API uses a temporary SQLite file, so accounts saved in that
+mode should not be treated as permanent.
 
-| Frontend (store.js) | Backend |
-|---|---|
-| `registerUser({name, email, password})` | `POST /auth/register` → 201 `{token, user}` (409 on duplicate) |
-| `loginUser({email, password})` | `POST /auth/login` → `{token, user}` (401 on bad credentials) |
-| `addSession(userId, session)` | `POST /sessions` (Bearer token) → 201 |
-| `listSessions(userId)` | `GET /sessions` → newest first |
-| `summarise(sessions)` | `GET /sessions/summary` |
-| `deleteSession(userId, id)` | `DELETE /sessions/{id}` → 204 |
-| session fields `exerciseId, exerciseName, startedAt, durationSec, totalReps, correctReps, incorrectReps` | same names in snake_case: `exercise_id, exercise_name, started_at, duration_sec, total_reps, correct_reps, incorrect_reps`, plus computed `accuracy` |
+## Project structure
 
-## Movement logic & tests
-
-All angle maths, form rules and the rep-counting state machine live in one
-pure module, `frontend/src/lib/exercises.js` (no React/DOM imports), and are
-verified without a browser:
-
-```bash
-cd frontend
-npm run check-logic    # synthetic angles + landmarks for every exercise
+```text
+frontend/          React app
+frontend/api/      API copy used by Vercel
+frontend/src/lib/  exercise rules and data code
+frontend/src/pages/ main screens
+backend/           FastAPI app for local use or Docker
 ```
 
-## Deployment note
-
-`frontend/vercel.json` ships with the project: it rewrites every route
-except `/api/*` to `/index.html`, so deep links (`/exercises`, `/session`,
-…) load the SPA directly instead of returning a host 404, while API calls
-reach the serverless function. The Docker nginx config does the same via
-`try_files`.
-
-## Layout
-
-```
-rehab-assist-v2/
-├── docker-compose.yml        frontend (nginx) + backend + PostgreSQL 16
-├── frontend/                 React + Vite (+ the Vercel serverless API)
-│   ├── api/index.py          FastAPI app served by Vercel under /api/*
-│   ├── requirements.txt      Python deps for the Vercel runtime
-│   ├── vercel.json           SPA rewrite for Vercel (excludes /api/*)
-│   ├── scripts/check-logic.mjs
-│   └── src/
-│       ├── lib/exercises.js  exercise rules, angle maths, RepCounter (pure)
-│       ├── lib/store.js      API-backed accounts + sessions, localStorage fallback
-│       ├── components/       Nav, ErrorBoundary, TrendChart (SVG)
-│       └── pages/            Home, Auth, Library, LiveSession, Dashboard, History
-└── backend/
-    ├── app/main.py           FastAPI + SQLAlchemy, PBKDF2, HMAC tokens
-    ├── requirements.txt
-    └── Dockerfile
-```
+The important movement code is in `frontend/src/lib/exercises.js`. We kept it
+separate from React so we could test the angle calculations and rep counter
+without opening a browser.
