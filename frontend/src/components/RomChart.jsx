@@ -22,8 +22,8 @@ export default function RomChart({ points, exerciseName }) {
       aria-label={`Range of motion for ${exerciseName} across ${points.length} sessions, latest ${values[values.length - 1]} degrees`}>
       <defs>
         <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#0f766e" stopOpacity="0.25" />
-          <stop offset="100%" stopColor="#0f766e" stopOpacity="0" />
+          <stop offset="0%" stopColor="#0a1a2f" stopOpacity="0.25" />
+          <stop offset="100%" stopColor="#0a1a2f" stopOpacity="0" />
         </linearGradient>
       </defs>
       {ticks.map((v) => (
@@ -33,9 +33,9 @@ export default function RomChart({ points, exerciseName }) {
         </g>
       ))}
       <path d={area} fill={`url(#${gradientId})`} />
-      <path d={path} fill="none" stroke="#0f766e" strokeWidth="2.5" strokeLinejoin="round" />
+      <path d={path} fill="none" stroke="#0a1a2f" strokeWidth="2.5" strokeLinejoin="round" />
       {points.map((p, i) => (
-        <circle key={i} cx={x(i)} cy={y(p.rom)} r="4" fill="#fff" stroke="#0f766e" strokeWidth="2">
+        <circle key={i} cx={x(i)} cy={y(p.rom)} r="4" fill="#fff" stroke="#0a1a2f" strokeWidth="2">
           <title>{`Session ${i + 1}: range of motion ${p.rom}° (${p.min}° to ${p.max}°)`}</title>
         </circle>
       ))}

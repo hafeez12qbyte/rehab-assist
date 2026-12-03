@@ -83,16 +83,34 @@ export default function Dashboard({ user }) {
   return (
     <main className="container">
       <div className="page-head">
-        <p className="eyebrow">Progress dashboard</p>
-        <h2>{firstName}&rsquo;s progress</h2>
+        <p className="eyebrow">Your overview</p>
+        <h2>Good to see you, {firstName}.</h2>
+        <p className="lead">A little progress each day adds up to big results.</p>
       </div>
       <div className="section" style={{ paddingTop: 20, display: 'grid', gap: 20 }}>
+        <div className="motivate">
+          <div className="motivate-text">
+            <p className="eyebrow">Keep showing up</p>
+            <h3>Consistency speeds your recovery.</h3>
+            <p>Choose a few movements, focus on form, and make today count.</p>
+          </div>
+          <div className="motivate-badge" aria-hidden="true">
+            <svg width="52" height="52" viewBox="0 0 64 64">
+              <polyline
+                points="6,34 22,34 27,20 35,46 40,34 58,34"
+                fill="none" stroke="#a3e635" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+        </div>
+
         <div className="kpis">
-          <div className="card kpi"><span className="num">{stats.totalSessions}</span><br /><span className="lbl">Sessions completed</span></div>
-          <div className="card kpi"><span className="num">{stats.totalReps}</span><br /><span className="lbl">Total repetitions</span></div>
-          <div className="card kpi"><span className="num">{stats.avgAccuracy}/100</span><br /><span className="lbl">Avg form score</span></div>
-          <div className="card kpi"><span className="num">{formatMinutes(stats.totalSeconds)}</span><br /><span className="lbl">Time exercising</span></div>
+          <div className="card kpi"><span className="kpi-icon" aria-hidden="true">▦</span><span className="num">{stats.totalSessions}</span><br /><span className="lbl">Sessions completed</span></div>
+          <div className="card kpi"><span className="kpi-icon" aria-hidden="true">↻</span><span className="num">{stats.totalReps}</span><br /><span className="lbl">Total repetitions</span></div>
+          <div className="card kpi"><span className="kpi-icon" aria-hidden="true">★</span><span className="num">{stats.avgAccuracy}/100</span><br /><span className="lbl">Avg form score</span></div>
+          <div className="card kpi"><span className="kpi-icon" aria-hidden="true">◷</span><span className="num">{formatMinutes(stats.totalSeconds)}</span><br /><span className="lbl">Time exercising</span></div>
           <div className="card kpi">
+            <span className="kpi-icon" aria-hidden="true">↗</span>
             <span className="num">
               {stats.improvement === null
                 ? '—'

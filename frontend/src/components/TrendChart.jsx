@@ -21,8 +21,8 @@ export default function TrendChart({ sessions }) {
       aria-label={`Accuracy trend across ${points.length} sessions, latest ${points[points.length - 1]} percent`}>
       <defs>
         <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#0f766e" stopOpacity="0.25" />
-          <stop offset="100%" stopColor="#0f766e" stopOpacity="0" />
+          <stop offset="0%" stopColor="#0a1a2f" stopOpacity="0.25" />
+          <stop offset="100%" stopColor="#0a1a2f" stopOpacity="0" />
         </linearGradient>
       </defs>
       {[0, 50, 100].map((v) => (
@@ -32,9 +32,9 @@ export default function TrendChart({ sessions }) {
         </g>
       ))}
       <path d={area} fill={`url(#${gradientId})`} />
-      <path d={path} fill="none" stroke="#0f766e" strokeWidth="2.5" strokeLinejoin="round" />
+      <path d={path} fill="none" stroke="#0a1a2f" strokeWidth="2.5" strokeLinejoin="round" />
       {points.map((v, i) => (
-        <circle key={i} cx={x(i)} cy={y(v)} r="4" fill="#fff" stroke="#0f766e" strokeWidth="2">
+        <circle key={i} cx={x(i)} cy={y(v)} r="4" fill="#fff" stroke="#0a1a2f" strokeWidth="2">
           <title>{`Session ${i + 1}: ${v}% accuracy`}</title>
         </circle>
       ))}

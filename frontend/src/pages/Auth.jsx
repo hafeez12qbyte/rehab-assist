@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import LogoMark from '../components/LogoMark'
 import { loginUser, registerUser } from '../lib/store'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -39,9 +40,29 @@ export default function Auth({ mode, onAuth }) {
   }
 
   return (
-    <main className="container">
-      <div className="auth-wrap">
-        <div className="card">
+    <main className="auth-split">
+      <section className="auth-brand">
+        <div className="auth-brand-top">
+          <LogoMark size={38} />
+          <span className="auth-word">RehabAssist</span>
+        </div>
+        <div className="auth-brand-mid">
+          <p className="auth-eyebrow">Your personal rehab space</p>
+          <h1 className="auth-headline">
+            Small steps.<br />
+            <span>Stronger recovery.</span>
+          </h1>
+          <p className="auth-sub">
+            Camera-guided exercises that check your form, count your reps and
+            track your recovery — on any device, no wearables needed.
+          </p>
+        </div>
+        <p className="auth-brand-foot">Recover with purpose</p>
+      </section>
+
+      <section className="auth-form-side">
+        <div className="auth-form-inner">
+          <p className="eyebrow">Welcome to RehabAssist</p>
           <h2>{isRegister ? 'Create your account' : 'Welcome back'}</h2>
           <p className="muted">
             {isRegister
@@ -78,15 +99,15 @@ export default function Auth({ mode, onAuth }) {
               {submitting ? 'Please wait…' : isRegister ? 'Create account' : 'Log in'}
             </button>
           </form>
+          <p className="auth-alt">
+            {isRegister ? (
+              <>Already have an account? <Link to="/login">Log in</Link></>
+            ) : (
+              <>New to RehabAssist? <Link to="/register">Create account</Link></>
+            )}
+          </p>
         </div>
-        <p className="auth-alt">
-          {isRegister ? (
-            <>Already have an account? <Link to="/login">Log in</Link></>
-          ) : (
-            <>New to RehabAssist? <Link to="/register">Create an account</Link></>
-          )}
-        </p>
-      </div>
+      </section>
     </main>
   )
 }

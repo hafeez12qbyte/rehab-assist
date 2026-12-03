@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
+import LogoMark from './LogoMark'
 import { logoutUser } from '../lib/store'
 
 export default function Nav({ user, onLogout }) {
@@ -18,7 +19,8 @@ export default function Nav({ user, onLogout }) {
     <header className="site-header">
       <div className="container nav-wrap">
         <Link to="/" className="logo" onClick={close}>
-          Rehab<span>Assist</span>
+          <LogoMark size={32} />
+          <span className="logo-text">Rehab<em>Assist</em></span>
         </Link>
         <button
           type="button"
