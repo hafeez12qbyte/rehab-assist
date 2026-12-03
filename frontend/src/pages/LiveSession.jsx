@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  EXERCISES, RepCounter, evaluateForm, framingScore, getExercise,
+  EXERCISES, RepCounter, createRomTracker, evaluateForm, framingScore, getExercise,
 } from '../lib/exercises'
 import { addSession } from '../lib/store'
 
@@ -70,12 +70,15 @@ export default function LiveSession({ user }) {
   const [snapshot, setSnapshot] = useState(IDLE_SNAPSHOT)
   const [errorMsg, setErrorMsg] = useState('')
   const [saveError, setSaveError] = useState('')
+  const [showPainPrompt, setShowPainPrompt] = useState(false)
+  const [painRating, setPainRating] = useState(null)
 
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
   const poseRef = useRef(null)
   const cameraRef = useRef(null)
   const counterRef = useRef(new RepCounter(exercise.counter))
+  const romTrackerRef = useRef(createRomTracker())
   const exerciseRef = useRef(exercise)
   const pausedRef = useRef(false)
   const voiceRef = useRef(true)
@@ -105,9 +108,12 @@ export default function LiveSession({ user }) {
 
   const resetCounters = useCallback((ex) => {
     counterRef.current = new RepCounter(ex.counter)
+    romTrackerRef.current = createRomTracker()
     setSnapshot(IDLE_SNAPSHOT)
     setElapsedSec(0)
     setSaveError('')
+    setShowPainPrompt(false)
+    setPainRating(null)
     startedAtRef.current = null
   }, [])
 
@@ -135,6 +141,7 @@ export default function LiveSession({ user }) {
       const angle = ex.getAngle(landmarks)
       const form = evaluateForm(ex, angle)
       const framing = framingScore(landmarks, ex)
+      if (!pausedRef.current) romTrackerRef.current.update(angle)
       const completion = pausedRef.current ? null : counterRef.current.update(angle)
 
       window.drawConnectors(ctx, landmarks, window.POSE_CONNECTIONS, {
@@ -232,6 +239,8 @@ export default function LiveSession({ user }) {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel()
     setPhase('idle')
     setPaused(false)
+    setShowPainPrompt(false)
+    setPainRating(null)
   }, [])
 
   // Full cleanup on unmount — camera, model and speech never leak.
@@ -241,12 +250,21 @@ export default function LiveSession({ user }) {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel()
   }, [])
 
-  const endAndSave = async () => {
+  // Ending a session first asks for a pain self-rating (0–10, skippable);
+  // the actual save happens in saveSession() once the panel is confirmed.
+  const endAndSave = () => {
     const c = counterRef.current
     if (c.total === 0) {
       setSaveError('Nothing to save yet — complete at least one repetition first. A partial movement that returns to the start position counts as one rep.')
       return
     }
+    setSaveError('')
+    setShowPainPrompt(true)
+  }
+
+  const saveSession = async (rating) => {
+    const c = counterRef.current
+    const rom = romTrackerRef.current
     await addSession(user.id, {
       exerciseId: exercise.id,
       exerciseName: exercise.name,
@@ -255,6 +273,9 @@ export default function LiveSession({ user }) {
       totalReps: c.total,
       correctReps: c.correct,
       incorrectReps: c.incorrect,
+      minAngle: rom.min === null ? null : Math.round(rom.min),
+      maxAngle: rom.max === null ? null : Math.round(rom.max),
+      painRating: rating,
     })
     stopCamera()
     navigate('/dashboard')
@@ -300,19 +321,54 @@ export default function LiveSession({ user }) {
           </div>
           {phase === 'error' && <p className="form-error" role="alert" style={{ marginTop: 16 }}>{errorMsg}</p>}
           {saveError && <p className="form-error" role="alert" style={{ marginTop: 16 }}>{saveError}</p>}
-          <div className="button-row" style={{ marginTop: 16 }}>
-            {!running ? (
-              <button type="button" className="btn" onClick={startCamera}>Start camera</button>
-            ) : (
-              <>
-                <button type="button" className="btn secondary" onClick={() => setPaused((p) => !p)}>
-                  {paused ? 'Resume' : 'Pause'}
+          {showPainPrompt ? (
+            <div className="card" style={{ marginTop: 16 }} role="group" aria-label="Pain rating">
+              <h3 style={{ marginTop: 0 }}>How much pain did you feel during this session?</h3>
+              <p className="small muted" style={{ marginTop: 0 }}>
+                Tap a number — 0 means no pain at all, 10 means the worst pain imaginable.
+                This helps track whether an exercise is right for you.
+              </p>
+              <div className="button-row" role="radiogroup" aria-label="Pain rating from 0 to 10">
+                {Array.from({ length: 11 }, (_, n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    role="radio"
+                    aria-checked={painRating === n}
+                    className={`btn small-btn ${painRating === n ? '' : 'ghost'}`}
+                    onClick={() => setPainRating(n)}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+              <div className="toggle-row small" style={{ marginTop: 8 }}>
+                <span>0 = No pain</span>
+                <span>10 = Worst pain</span>
+              </div>
+              <div className="button-row" style={{ marginTop: 14 }}>
+                <button type="button" className="btn" disabled={painRating === null} onClick={() => saveSession(painRating)}>
+                  Save session
                 </button>
-                <button type="button" className="btn ghost" onClick={stopCamera}>Stop camera</button>
-                <button type="button" className="btn" onClick={endAndSave}>End &amp; save session</button>
-              </>
-            )}
-          </div>
+                <button type="button" className="btn secondary" onClick={() => saveSession(null)}>Skip</button>
+                <button type="button" className="btn ghost" onClick={() => setShowPainPrompt(false)}>Keep exercising</button>
+              </div>
+            </div>
+          ) : (
+            <div className="button-row" style={{ marginTop: 16 }}>
+              {!running ? (
+                <button type="button" className="btn" onClick={startCamera}>Start camera</button>
+              ) : (
+                <>
+                  <button type="button" className="btn secondary" onClick={() => setPaused((p) => !p)}>
+                    {paused ? 'Resume' : 'Pause'}
+                  </button>
+                  <button type="button" className="btn ghost" onClick={stopCamera}>Stop camera</button>
+                  <button type="button" className="btn" onClick={endAndSave}>End &amp; save session</button>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="side-stack">

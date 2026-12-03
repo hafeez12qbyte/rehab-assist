@@ -30,7 +30,7 @@ from fastapi import Depends, FastAPI, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import ForeignKey, Integer, String, create_engine, select
+from sqlalchemy import Float, ForeignKey, Integer, String, create_engine, inspect, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 # ---------------------------------------------------------------------------
@@ -76,9 +76,38 @@ class ExerciseSession(Base):
     total_reps: Mapped[int] = mapped_column(Integer, nullable=False)
     correct_reps: Mapped[int] = mapped_column(Integer, nullable=False)
     incorrect_reps: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Added after launch: range-of-motion extremes and the patient's pain
+    # self-rating. Nullable — sessions saved before they existed read null.
+    min_angle: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_angle: Mapped[float | None] = mapped_column(Float, nullable=True)
+    pain_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+# Columns added after the table was first created. create_all never alters
+# an existing table, so any of these that are missing are added here — an
+# idempotent, boot-safe mini-migration.
+_ADDED_COLUMNS = {
+    "min_angle": Float,
+    "max_angle": Float,
+    "pain_rating": Integer,
+}
+
+
+def _migrate_session_columns() -> None:
+    table = ExerciseSession.__table__
+    existing = {col["name"] for col in inspect(engine).get_columns(table.name)}
+    with engine.begin() as conn:
+        for name, type_ in _ADDED_COLUMNS.items():
+            if name not in existing:
+                compiled = type_().compile(dialect=engine.dialect)
+                conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {name} {compiled}"))
 
 
 Base.metadata.create_all(bind=engine)
+try:
+    _migrate_session_columns()
+except Exception:  # noqa: BLE001 - boot must survive a database hiccup
+    pass
 
 
 def get_db():
@@ -211,6 +240,9 @@ class SessionIn(BaseModel):
     total_reps: int = Field(ge=1)
     correct_reps: int = Field(ge=0)
     incorrect_reps: int = Field(ge=0)
+    min_angle: float | None = Field(default=None, ge=0, le=180)
+    max_angle: float | None = Field(default=None, ge=0, le=180)
+    pain_rating: int | None = Field(default=None, ge=0, le=10)
 
     @model_validator(mode="after")
     def rep_counts_must_reconcile(self) -> "SessionIn":
@@ -230,6 +262,9 @@ class SessionOut(BaseModel):
     total_reps: int
     correct_reps: int
     incorrect_reps: int
+    min_angle: float | None = None
+    max_angle: float | None = None
+    pain_rating: int | None = None
     accuracy: int
 
 
@@ -252,6 +287,9 @@ def session_out(row: ExerciseSession) -> SessionOut:
         total_reps=row.total_reps,
         correct_reps=row.correct_reps,
         incorrect_reps=row.incorrect_reps,
+        min_angle=row.min_angle,
+        max_angle=row.max_angle,
+        pain_rating=row.pain_rating,
         accuracy=accuracy,
     )
 
@@ -304,6 +342,9 @@ def create_session(payload: SessionIn, db: DbDep, user: CurrentUser) -> SessionO
         total_reps=payload.total_reps,
         correct_reps=payload.correct_reps,
         incorrect_reps=payload.incorrect_reps,
+        min_angle=payload.min_angle,
+        max_angle=payload.max_angle,
+        pain_rating=payload.pain_rating,
     )
     db.add(row)
     db.commit()

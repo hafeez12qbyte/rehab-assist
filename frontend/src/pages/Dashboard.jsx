@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import RomChart from '../components/RomChart'
 import TrendChart from '../components/TrendChart'
 import { EXERCISES, accuracyOf } from '../lib/exercises'
 import { listSessions, summarise } from '../lib/store'
@@ -33,6 +34,22 @@ export default function Dashboard({ user }) {
     }
   }).filter((row) => row.sessions > 0), [sessions])
 
+  // Range of motion: sessions that recorded joint-angle extremes, grouped
+  // by exercise — chart the exercise with the most such sessions.
+  const romData = useMemo(() => {
+    const withRom = sessions.filter((s) => s.minAngle !== null && s.minAngle !== undefined
+      && s.maxAngle !== null && s.maxAngle !== undefined)
+    if (withRom.length === 0) return null
+    const counts = new Map()
+    for (const s of withRom) counts.set(s.exerciseId, (counts.get(s.exerciseId) ?? 0) + 1)
+    const exerciseId = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0]
+    const mine = withRom.filter((s) => s.exerciseId === exerciseId)
+    const points = [...mine].reverse().map((s) => ({
+      rom: s.maxAngle - s.minAngle, min: s.minAngle, max: s.maxAngle, startedAt: s.startedAt,
+    }))
+    return { exerciseName: mine[0].exerciseName, points }
+  }, [sessions])
+
   const firstName = user.name.split(' ')[0]
 
   if (loading) {
@@ -54,7 +71,7 @@ export default function Dashboard({ user }) {
           <p className="eyebrow">Progress dashboard</p>
           <h3>No sessions yet, {firstName}</h3>
           <p>
-            Complete your first live session and your progress — sessions, repetitions, accuracy
+            Complete your first live session and your progress — sessions, repetitions, form score
             and improvement — will appear here.
           </p>
           <Link to="/session" className="btn">Start your first session</Link>
@@ -73,7 +90,7 @@ export default function Dashboard({ user }) {
         <div className="kpis">
           <div className="card kpi"><span className="num">{stats.totalSessions}</span><br /><span className="lbl">Sessions completed</span></div>
           <div className="card kpi"><span className="num">{stats.totalReps}</span><br /><span className="lbl">Total repetitions</span></div>
-          <div className="card kpi"><span className="num">{stats.avgAccuracy}%</span><br /><span className="lbl">Average accuracy</span></div>
+          <div className="card kpi"><span className="num">{stats.avgAccuracy}/100</span><br /><span className="lbl">Avg form score</span></div>
           <div className="card kpi"><span className="num">{formatMinutes(stats.totalSeconds)}</span><br /><span className="lbl">Time exercising</span></div>
           <div className="card kpi">
             <span className="num">
@@ -86,27 +103,55 @@ export default function Dashboard({ user }) {
         </div>
 
         <div className="card">
-          <h3>Accuracy trend</h3>
+          <h3>Form score trend</h3>
           {sessions.length >= 2 ? (
             <>
               <TrendChart sessions={sessions} />
               <p className="muted small" style={{ margin: 0 }}>
-                Latest session accuracy: <strong>{accuracyOf(sessions[0])}%</strong> — {sessions[0].exerciseName}.
+                Latest session form score: <strong>{accuracyOf(sessions[0])}/100</strong> — {sessions[0].exerciseName}.
               </p>
             </>
           ) : (
             <p className="muted" style={{ margin: 0 }}>
-              Complete one more session and your accuracy trend chart will appear here.
+              Complete one more session and your form score trend chart will appear here.
             </p>
           )}
         </div>
+
+        {romData && (
+          <div className="card">
+            <h3>Range of motion — {romData.exerciseName}</h3>
+            {romData.points.length >= 2 ? (
+              <>
+                <RomChart points={romData.points} exerciseName={romData.exerciseName} />
+                <p className="muted small" style={{ margin: 0 }}>
+                  Latest range of motion: <strong>{romData.points[romData.points.length - 1].rom}°</strong>
+                  {' '}(joint moved from {romData.points[romData.points.length - 1].min}° to{' '}
+                  {romData.points[romData.points.length - 1].max}°).
+                </p>
+              </>
+            ) : (
+              <p style={{ margin: 0 }}>
+                <span className="num" style={{ fontFamily: 'var(--font-display)', fontSize: '2rem', fontWeight: 700 }}>
+                  {romData.points[0].rom}°
+                </span>
+                <br />
+                <span className="muted">
+                  Your joint moved from {romData.points[0].min}° to {romData.points[0].max}° in your
+                  recorded session. Complete another {romData.exerciseName} session and a
+                  range-of-motion chart will appear here.
+                </span>
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="card">
           <h3>Per-exercise breakdown</h3>
           <div className="table-scroll">
             <table className="data">
               <thead>
-                <tr><th>Exercise</th><th>Sessions</th><th>Repetitions</th><th>Accuracy</th></tr>
+                <tr><th>Exercise</th><th>Sessions</th><th>Repetitions</th><th>Form score</th></tr>
               </thead>
               <tbody>
                 {perExercise.map((row) => (
@@ -114,7 +159,7 @@ export default function Dashboard({ user }) {
                     <td>{row.name}</td>
                     <td>{row.sessions}</td>
                     <td>{row.reps}</td>
-                    <td>{row.accuracy}%</td>
+                    <td>{row.accuracy}/100</td>
                   </tr>
                 ))}
               </tbody>

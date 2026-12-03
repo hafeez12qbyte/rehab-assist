@@ -102,6 +102,9 @@ function fromApiSession(s) {
     totalReps: s.total_reps,
     correctReps: s.correct_reps,
     incorrectReps: s.incorrect_reps,
+    minAngle: s.min_angle ?? null,
+    maxAngle: s.max_angle ?? null,
+    painRating: s.pain_rating ?? null,
   }
 }
 
@@ -114,6 +117,9 @@ function toApiSession(s) {
     total_reps: s.totalReps,
     correct_reps: s.correctReps,
     incorrect_reps: s.incorrectReps,
+    min_angle: s.minAngle ?? null,
+    max_angle: s.maxAngle ?? null,
+    pain_rating: s.painRating ?? null,
   }
 }
 

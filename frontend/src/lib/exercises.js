@@ -290,6 +290,27 @@ export class RepCounter {
 }
 
 // ---------------------------------------------------------------------------
+// Range-of-motion tracker.
+// Feed the primary joint angle once per frame; the tracker remembers the
+// smallest and largest angles seen, so a finished session can report the
+// joint's range of motion (max − min) alongside its rep counts.
+// ---------------------------------------------------------------------------
+export function createRomTracker() {
+  let min = null
+  let max = null
+  return {
+    update(angle) {
+      if (angle === null || angle === undefined || Number.isNaN(angle)) return
+      if (min === null || angle < min) min = angle
+      if (max === null || angle > max) max = angle
+    },
+    get min() { return min },
+    get max() { return max },
+    get rom() { return min === null || max === null ? null : max - min },
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Session helpers
 // ---------------------------------------------------------------------------
 

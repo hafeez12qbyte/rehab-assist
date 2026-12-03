@@ -10,6 +10,13 @@ function formatDuration(sec) {
   return m ? `${m}m ${String(s).padStart(2, '0')}s` : `${s}s`
 }
 
+function PainBadge({ rating }) {
+  if (rating === null || rating === undefined) return '—'
+  if (rating >= 7) return <span className="pain-badge high">High pain {rating}/10</span>
+  if (rating >= 4) return <span className="pain-badge mid">Pain {rating}/10</span>
+  return <span className="pain-badge low">Pain {rating}/10</span>
+}
+
 function formatDate(iso) {
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, {
@@ -54,7 +61,7 @@ export default function History({ user }) {
         <div className="card empty-state">
           <p className="eyebrow">Session history</p>
           <h3>Nothing here yet</h3>
-          <p>Every session you complete and save will be listed here with its repetitions and accuracy.</p>
+          <p>Every session you complete and save will be listed here with its repetitions, form score and pain rating.</p>
           <Link to="/session" className="btn">Start a live session</Link>
         </div>
       </main>
@@ -75,7 +82,7 @@ export default function History({ user }) {
               <thead>
                 <tr>
                   <th>Date</th><th>Exercise</th><th>Duration</th>
-                  <th>Reps</th><th>Correct</th><th>Incorrect</th><th>Accuracy</th><th><span className="sr-only">Actions</span></th>
+                  <th>Reps</th><th>Correct</th><th>Incorrect</th><th>Form score</th><th>Pain</th><th><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -87,7 +94,8 @@ export default function History({ user }) {
                     <td>{s.totalReps}</td>
                     <td>{s.correctReps}</td>
                     <td>{s.incorrectReps}</td>
-                    <td><strong>{accuracyOf(s)}%</strong></td>
+                    <td><strong>Form score {accuracyOf(s)}/100</strong></td>
+                    <td><PainBadge rating={s.painRating} /></td>
                     <td>
                       <button type="button" className="btn ghost small-btn" onClick={() => handleDelete(s)}>
                         Delete

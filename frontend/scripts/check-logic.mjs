@@ -1,7 +1,7 @@
 // Node checks for the pure movement logic in src/lib/exercises.js.
 // Run: node scripts/check-logic.mjs  (no dependencies required)
 import {
-  EXERCISES, RepCounter, calculateAngle, evaluateForm, framingScore, getExercise, LM,
+  EXERCISES, RepCounter, calculateAngle, createRomTracker, evaluateForm, framingScore, getExercise, LM,
 } from '../src/lib/exercises.js'
 
 let passed = 0
@@ -91,6 +91,22 @@ check('curl getAngle with straight arm', getExercise('bicep-curl').getAngle(curl
 check('framingScore with visible landmarks = ~0.99', Math.round(framingScore(squatLm, getExercise('squat')) * 100), 99)
 check('framingScore with no landmarks = 0', framingScore(null, getExercise('squat')), 0)
 check('getExercise falls back to first exercise', getExercise('nope').id, 'squat')
+
+// --- createRomTracker ---------------------------------------------------------
+console.log('\ncreateRomTracker')
+{
+  const t = createRomTracker()
+  check('empty tracker has no min/max/rom', [t.min, t.max, t.rom], [null, null, null])
+  t.update(null); t.update(undefined); t.update(NaN)
+  check('null/undefined/NaN angles are ignored', [t.min, t.max, t.rom], [null, null, null])
+  t.update(170)
+  check('single angle sets min and max, rom 0', [t.min, t.max, t.rom], [170, 170, 0])
+  t.update(95); t.update(150); t.update(88)
+  check('min/max track the extremes seen', [t.min, t.max], [88, 170])
+  check('rom = max - min', t.rom, 82)
+  const fresh = createRomTracker()
+  check('a new tracker starts empty (no shared state)', [fresh.min, fresh.max, fresh.rom], [null, null, null])
+}
 
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

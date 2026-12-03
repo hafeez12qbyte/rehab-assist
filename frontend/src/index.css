@@ -136,6 +136,14 @@ a { color: var(--brand); }
 }
 .tag-angle { background: #f1f5f9; color: var(--slate); text-transform: none; letter-spacing: 0; font-size: 0.83rem; }
 
+.pain-badge {
+  display: inline-block; font-size: 0.78rem; font-weight: 700;
+  padding: 3px 10px; border-radius: 999px; white-space: nowrap;
+}
+.pain-badge.low { background: var(--brand-soft); color: var(--good); }
+.pain-badge.mid { background: var(--warn-bg); color: var(--warn); }
+.pain-badge.high { background: #fef2f2; color: var(--bad); }
+
 /* ---------- hero ---------- */
 .hero {
   background: linear-gradient(135deg, var(--brand-deep) 0%, var(--brand-dark) 58%, var(--brand) 100%);
