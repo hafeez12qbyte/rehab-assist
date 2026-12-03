@@ -67,7 +67,10 @@ else:
     DATABASE_URL = "sqlite:////tmp/rehabassist.db"
     DB_KIND = "sqlite-fallback"
 
-TOKEN_SECRET = os.environ.get("TOKEN_SECRET", "dev-only-change-me-in-production")
+# Production sets TOKEN_SECRET in the environment. Without it, use an
+# ephemeral per-instance secret so the public dev default can never be
+# used to forge tokens (e.g. on preview deployments).
+TOKEN_SECRET = os.environ.get("TOKEN_SECRET") or secrets.token_hex(32)
 TOKEN_TTL_SECONDS = 7 * 24 * 3600
 
 _connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
@@ -182,6 +185,32 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
+# Dummy hash so a login attempt for a non-existent email costs the same
+# PBKDF2 work as a real one — response time must not reveal whether the
+# email exists.
+_DUMMY_HASH = hash_password(secrets.token_hex(16))
+
+# Best-effort failed-login throttle: in-memory only (per-instance on
+# serverless), keyed by normalised email -> recent failure timestamps.
+_LOGIN_FAILURES: dict[str, list[float]] = {}
+_LOGIN_WINDOW_SECONDS = 600
+_LOGIN_MAX_FAILURES = 10
+
+
+def _login_throttled(email: str) -> bool:
+    now = time.time()
+    recent = [t for t in _LOGIN_FAILURES.get(email, []) if now - t < _LOGIN_WINDOW_SECONDS]
+    if recent:
+        _LOGIN_FAILURES[email] = recent
+    else:
+        _LOGIN_FAILURES.pop(email, None)
+    return len(recent) >= _LOGIN_MAX_FAILURES
+
+
+def _record_login_failure(email: str) -> None:
+    _LOGIN_FAILURES.setdefault(email, []).append(time.time())
+
+
 def _b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
@@ -231,7 +260,7 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 class RegisterIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     email: str = Field(max_length=254)
-    password: str = Field(min_length=6, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
 
     @field_validator("email")
     @classmethod
@@ -251,8 +280,8 @@ class RegisterIn(BaseModel):
 
 
 class LoginIn(BaseModel):
-    email: str
-    password: str
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=128)
 
     @field_validator("email")
     @classmethod
@@ -275,10 +304,10 @@ class SessionIn(BaseModel):
     exercise_id: str = Field(min_length=1, max_length=60)
     exercise_name: str = Field(min_length=1, max_length=120)
     started_at: str = Field(min_length=1, max_length=40)
-    duration_sec: int = Field(default=0, ge=0)
-    total_reps: int = Field(ge=1)
-    correct_reps: int = Field(ge=0)
-    incorrect_reps: int = Field(ge=0)
+    duration_sec: int = Field(default=0, ge=0, le=86400)
+    total_reps: int = Field(ge=1, le=10000)
+    correct_reps: int = Field(ge=0, le=10000)
+    incorrect_reps: int = Field(ge=0, le=10000)
     min_angle: float | None = Field(default=None, ge=0, le=180)
     max_angle: float | None = Field(default=None, ge=0, le=180)
     pain_rating: int | None = Field(default=None, ge=0, le=10)
@@ -336,12 +365,12 @@ def session_out(row: ExerciseSession) -> SessionOut:
 # ---------------------------------------------------------------------------
 # Application & routes (public paths gain the /api prefix on Vercel)
 # ---------------------------------------------------------------------------
-app = FastAPI(title="RehabAssist API", version="2.0.0")
+app = FastAPI(title="RehabAssist API", version="2.0.0", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=["https://rehab-assist.vercel.app"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 
@@ -368,9 +397,21 @@ def register(payload: RegisterIn, db: DbDep) -> AuthOut:
 
 @router.post("/auth/login", response_model=AuthOut)
 def login(payload: LoginIn, db: DbDep) -> AuthOut:
+    if _login_throttled(payload.email):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed login attempts. Please try again in a few minutes.",
+        )
     user = db.scalar(select(User).where(User.email == payload.email))
-    if user is None or not verify_password(payload.password, user.password_hash):
+    if user is None:
+        # Equalise timing with the wrong-password path (see _DUMMY_HASH).
+        verify_password(payload.password, _DUMMY_HASH)
+        _record_login_failure(payload.email)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
+    if not verify_password(payload.password, user.password_hash):
+        _record_login_failure(payload.email)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
+    _LOGIN_FAILURES.pop(payload.email, None)
     return AuthOut(token=create_token(user.id), user=UserOut(id=user.id, name=user.name, email=user.email))
 
 

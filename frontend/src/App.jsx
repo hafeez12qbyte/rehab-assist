@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import Nav from './components/Nav'
 import ErrorBoundary from './components/ErrorBoundary'
 import Home from './pages/Home'
@@ -9,6 +9,25 @@ import LiveSession from './pages/LiveSession'
 import Dashboard from './pages/Dashboard'
 import History from './pages/History'
 import { getCurrentUser } from './lib/store'
+
+const PAGE_TITLES = {
+  '/': 'RehabAssist — Vision Based Rehabilitation Assistance',
+  '/exercises': 'Exercise Library · RehabAssist',
+  '/login': 'Log in · RehabAssist',
+  '/register': 'Create account · RehabAssist',
+  '/session': 'Live Session · RehabAssist',
+  '/dashboard': 'Dashboard · RehabAssist',
+  '/history': 'History · RehabAssist',
+}
+const DEFAULT_TITLE = PAGE_TITLES['/']
+
+function PageTitle() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    document.title = PAGE_TITLES[pathname] ?? DEFAULT_TITLE
+  }, [pathname])
+  return null
+}
 
 function Protected({ user, children }) {
   if (!user) return <Navigate to="/login" replace />
@@ -27,6 +46,7 @@ export default function App() {
 
   return (
     <>
+      <PageTitle />
       <Nav user={user} onLogout={clearUser} />
       <ErrorBoundary>
         <Routes>

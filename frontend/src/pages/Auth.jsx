@@ -7,7 +7,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 function validate(mode, fields) {
   if (mode === 'register' && fields.name.trim().length < 2) return 'Please enter your full name.'
   if (!EMAIL_RE.test(fields.email.trim())) return 'Please enter a valid email address.'
-  if (fields.password.length < 6) return 'Password must be at least 6 characters.'
+  if (fields.password.length < 8) return 'Password must be at least 8 characters.'
   if (mode === 'register' && fields.password !== fields.confirm) return 'Passwords do not match.'
   return null
 }
@@ -66,7 +66,7 @@ export default function Auth({ mode, onAuth }) {
             </div>
             <div className="field">
               <label htmlFor="auth-password">Password</label>
-              <input id="auth-password" type="password" autoComplete={isRegister ? 'new-password' : 'current-password'} value={fields.password} onChange={set('password')} placeholder="At least 6 characters" />
+              <input id="auth-password" type="password" autoComplete={isRegister ? 'new-password' : 'current-password'} value={fields.password} onChange={set('password')} placeholder="At least 8 characters" />
             </div>
             {isRegister && (
               <div className="field">
