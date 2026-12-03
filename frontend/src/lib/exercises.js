@@ -62,6 +62,9 @@ function bothSidesAngle(landmarks, leftTriple, rightTriple) {
   return Math.round((l + r) / 2)
 }
 
+// focusLandmarks: the body parts drawn on the camera screen for that exercise.
+// A knee exercise shows legs, not the whole skeleton — the head is never drawn.
+
 // How the rep counter reads each exercise:
 // 'down' means the main angle gets smaller during the hard part; 'up' is the reverse.
 // Crossing midThreshold starts a rep. Coming back past returnThreshold finishes it.
@@ -87,6 +90,7 @@ export const EXERCISES = [
       'Bouncing or rushing — move slowly and under control.',
     ],
     landmarksUsed: [...TRIPLES.kneeLeft, ...TRIPLES.kneeRight],
+    focusLandmarks: [11, 12, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32],
     getAngle: (lm) => bothSidesAngle(lm, TRIPLES.kneeLeft, TRIPLES.kneeRight),
     counter: { direction: 'down', midThreshold: 140, returnThreshold: 160, correctExtreme: 110 },
     targetZoneText: 'Good depth — knee at or below 110°',
@@ -113,6 +117,7 @@ export const EXERCISES = [
       'Using momentum instead of a slow, controlled lift.',
     ],
     landmarksUsed: [...TRIPLES.elbowLeft, ...TRIPLES.elbowRight],
+    focusLandmarks: [11, 12, 13, 14, 15, 16],
     getAngle: (lm) => bestSideAngle(lm, TRIPLES.elbowLeft, TRIPLES.elbowRight),
     counter: { direction: 'down', midThreshold: 110, returnThreshold: 150, correctExtreme: 60 },
     targetZoneText: 'Full curl — elbow at or below 60°',
@@ -139,6 +144,7 @@ export const EXERCISES = [
       'Leaning the trunk sideways to fake extra height.',
     ],
     landmarksUsed: [...TRIPLES.shoulderLeft, ...TRIPLES.shoulderRight],
+    focusLandmarks: [11, 12, 13, 14, 15, 16, 23, 24],
     getAngle: (lm) => bestSideAngle(lm, TRIPLES.shoulderLeft, TRIPLES.shoulderRight),
     counter: { direction: 'up', midThreshold: 50, returnThreshold: 30, correctExtreme: 85 },
     targetZoneText: 'Good height — arm at or above 85°',
@@ -165,6 +171,7 @@ export const EXERCISES = [
       'Dropping the foot down instead of lowering slowly.',
     ],
     landmarksUsed: [...TRIPLES.kneeLeft, ...TRIPLES.kneeRight],
+    focusLandmarks: [23, 24, 25, 26, 27, 28, 29, 30, 31, 32],
     getAngle: (lm) => bestSideAngle(lm, TRIPLES.kneeLeft, TRIPLES.kneeRight),
     counter: { direction: 'up', midThreshold: 130, returnThreshold: 105, correctExtreme: 165 },
     targetZoneText: 'Fully straight — knee at or above 165°',
@@ -191,6 +198,7 @@ export const EXERCISES = [
       'Swinging the leg instead of lifting under control.',
     ],
     landmarksUsed: [...TRIPLES.hipLeft, ...TRIPLES.hipRight],
+    focusLandmarks: [11, 12, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32],
     getAngle: (lm) => bestSideAngle(lm, TRIPLES.hipLeft, TRIPLES.hipRight),
     counter: { direction: 'down', midThreshold: 140, returnThreshold: 160, correctExtreme: 100 },
     targetZoneText: 'Good lift — hip at or below 100°',

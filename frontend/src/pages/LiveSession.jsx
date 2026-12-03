@@ -141,10 +141,13 @@ export default function LiveSession({ user }) {
       if (!pausedRef.current) romTrackerRef.current.update(angle)
       const completion = pausedRef.current ? null : counterRef.current.update(angle)
 
-      window.drawConnectors(ctx, landmarks, window.POSE_CONNECTIONS, {
+      // Draw only the parts this exercise uses — no head, no full skeleton.
+      const focus = new Set(ex.focusLandmarks)
+      const links = window.POSE_CONNECTIONS.filter(([a, b]) => focus.has(a) && focus.has(b))
+      window.drawConnectors(ctx, landmarks, links, {
         color: FORM_COLORS[form.status], lineWidth: 3,
       })
-      window.drawLandmarks(ctx, landmarks, { color: '#ffffff', fillColor: FORM_COLORS[form.status], radius: 3 })
+      window.drawLandmarks(ctx, ex.focusLandmarks.map((i) => landmarks[i]).filter(Boolean), { color: '#ffffff', fillColor: FORM_COLORS[form.status], radius: 3 })
 
       if (completion) {
         const c = counterRef.current

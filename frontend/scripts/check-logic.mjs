@@ -89,6 +89,7 @@ const curlLm = landmarksWith({
 check('curl getAngle with straight arm', getExercise('bicep-curl').getAngle(curlLm), 180)
 check('framingScore with visible landmarks = ~0.99', Math.round(framingScore(squatLm, getExercise('squat')) * 100), 99)
 check('framingScore with no landmarks = 0', framingScore(null, getExercise('squat')), 0)
+check('focus drawing covers the used landmarks and never the face', EXERCISES.every((e) => e.landmarksUsed.every((i) => e.focusLandmarks.includes(i)) && e.focusLandmarks.every((i) => i > 10)), true)
 check('getExercise falls back to first exercise', getExercise('nope').id, 'squat')
 
 // createRomTracker
